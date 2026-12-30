@@ -1,0 +1,22 @@
+__pycache__/
+.DS_Store
+*.pyc
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+
+# generated data + artefacts (rebuild with the ingest / backtest scripts)
+data/parquet/
+results/
+.freepi/
+
+# node / next
+node_modules/
+frontend/.next/
+frontend/out/
+*.tsbuildinfo
+
+# local env
+.env
+.env.local

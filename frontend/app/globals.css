@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  font-family: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+::-webkit-scrollbar-track {
+  background: #0a0d12;
+}
+::-webkit-scrollbar-thumb {
+  background: #1f2733;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #2b3648;
+}
+
+.panel {
+  @apply rounded-lg border border-line bg-panel;
+}
+.panel-title {
+  @apply flex items-center justify-between border-b border-line px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-muted;
+}
+.btn {
+  @apply rounded border border-line bg-panel2 px-2.5 py-1 text-[12px] text-slate-200 transition hover:border-accent/50 hover:text-accent disabled:cursor-not-allowed disabled:opacity-40;
+}
+.btn-primary {
+  @apply rounded bg-accent/90 px-3 py-1.5 text-[12px] font-medium text-base transition hover:bg-accent;
+}
+.input {
+  @apply rounded border border-line bg-panel2 px-2 py-1 text-[12px] text-slate-200 outline-none focus:border-accent/60;
+}
+.chip {
+  @apply rounded-full border border-line px-2 py-0.5 font-mono text-[10px] text-muted;
+}
