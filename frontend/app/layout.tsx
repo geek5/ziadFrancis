@@ -18,7 +18,7 @@ const NAV = [
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en">
-      <body className="min-h-screen bg-base text-[13px] text-slate-200 antialiased">
+      <body className="min-h-screen bg-base text-[13px] text-ink2 antialiased">
         <header className="border-b border-line bg-panel/80 backdrop-blur">
           <div className="mx-auto flex h-12 max-w-[1800px] items-center gap-6 px-4">
             <Link href="/" className="flex items-center gap-2 font-mono text-accent">
@@ -30,7 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 <Link
                   key={item.href}
                   href={item.href}
-                  className="rounded px-3 py-1.5 text-[12px] text-muted transition hover:bg-panel2 hover:text-slate-100"
+                  className="rounded px-3 py-1.5 text-[12px] text-muted transition hover:bg-panel2 hover:text-ink"
                 >
                   {item.label}
                 </Link>

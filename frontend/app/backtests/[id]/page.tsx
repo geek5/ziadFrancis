@@ -79,7 +79,7 @@ export default function BacktestDetailPage() {
         <Link href="/backtests" className="btn">
           ← Backtests
         </Link>
-        <h1 className="font-mono text-[14px] text-slate-100">{cfg.strategyId ?? detail?.strategyId}</h1>
+        <h1 className="font-mono text-[14px] text-ink">{cfg.strategyId ?? detail?.strategyId}</h1>
         <span className="chip">{instrument} · {timeframe}</span>
         <span className="chip">
           {cfg.start ? fmtDateTime(cfg.start) : '—'} → {cfg.end ? fmtDateTime(cfg.end) : '—'}

@@ -89,7 +89,15 @@ class StrategyContext:
 
     def modify_stops(self, stop_loss: float | None = None,
                      take_profit: float | None = None) -> None:
-        self.engine.modify(-1, stop_loss=stop_loss, take_profit=take_profit)
+        # only the levels actually given are changed: ``None`` must never
+        # erase the other side of the bracket
+        changes: dict[str, float] = {}
+        if stop_loss is not None:
+            changes["stop_loss"] = stop_loss
+        if take_profit is not None:
+            changes["take_profit"] = take_profit
+        if changes:
+            self.engine.modify(-1, **changes)
 
     @property
     def position(self):

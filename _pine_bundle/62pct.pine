@@ -1,0 +1,436 @@
+//@version=6
+indicator("Session Sweep + FVG — Simulateur RR", shorttitle = "Sweep FVG Sim", overlay = true, max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
+
+// ════════════════════════════════════════════════════════════════
+// INPUTS — SESSIONS
+// ════════════════════════════════════════════════════════════════
+grpS = "Sessions (le high/low de chaque session devient un niveau à sweeper)"
+tz = input.string("America/New_York", "Fuseau horaire", group = grpS)
+
+s1On = input.bool(true, "", inline = "s1", group = grpS)
+s1C  = input.color(color.new(#7b86b0, 85), "", inline = "s1", group = grpS)
+s1N  = input.string("ASIA", "", inline = "s1", group = grpS)
+s1S  = input.session("2000-0000", "", inline = "s1", group = grpS)
+
+s2On = input.bool(true, "", inline = "s2", group = grpS)
+s2C  = input.color(color.new(#b07b86, 85), "", inline = "s2", group = grpS)
+s2N  = input.string("LNDN", "", inline = "s2", group = grpS)
+s2S  = input.session("0200-0500", "", inline = "s2", group = grpS)
+
+s3On = input.bool(true, "", inline = "s3", group = grpS)
+s3C  = input.color(color.new(#7b9a8a, 85), "", inline = "s3", group = grpS)
+s3N  = input.string("NYAM", "", inline = "s3", group = grpS)
+s3S  = input.session("0930-1030", "", inline = "s3", group = grpS)
+
+s4On = input.bool(true, "", inline = "s4", group = grpS)
+s4C  = input.color(color.new(#b09a7b, 85), "", inline = "s4", group = grpS)
+s4N  = input.string("NYL", "", inline = "s4", group = grpS)
+s4S  = input.session("1200-1300", "", inline = "s4", group = grpS)
+
+s5On = input.bool(true, "", inline = "s5", group = grpS)
+s5C  = input.color(color.new(#9a7bb0, 85), "", inline = "s5", group = grpS)
+s5N  = input.string("NYPM", "", inline = "s5", group = grpS)
+s5S  = input.session("1330-1600", "", inline = "s5", group = grpS)
+
+tradeSess = input.session("2000-1600", "Fenêtre de trading", group = grpS, tooltip = "Sweeps et ordres pris uniquement dans cette fenêtre (peut traverser minuit, ex: 2000-1600 = de ASIA à la fin de NYPM)")
+
+// ════════════════════════════════════════════════════════════════
+// INPUTS — ENTRÉE / RISQUE / AFFICHAGE
+// ════════════════════════════════════════════════════════════════
+grpE = "Entrée / Risque"
+orderType     = input.string("Limite", "Type d'ordre", options = ["Limite", "Marché"], group = grpE, tooltip = "Limite = ordre dans la zone FVG/VI. Marché = entrée à la clôture de la bougie qui confirme le FVG/VI")
+zoneType      = input.string("FVG + VI", "Zone d'entrée", options = ["FVG + VI", "FVG seulement", "VI seulement"], group = grpE, tooltip = "VI = volume imbalance : gap entre les corps de 2 bougies dont les mèches se chevauchent")
+entryMode     = input.string("Début FVG", "Prix de l'ordre limite", options = ["Début FVG", "50% FVG", "Fin FVG"], group = grpE, tooltip = "Début = premier bord touché par le retracement, Fin = bord opposé")
+rr            = input.float(4.0, "Risk : Reward", minval = 0.5, step = 0.5, group = grpE)
+slCandle      = input.string("1ère bougie", "SL sur la mèche de la", options = ["1ère bougie", "2ème bougie"], group = grpE, tooltip = "Bougie du FVG/VI dont la mèche sert de stop (basse pour un long, haute pour un short)")
+slBufTicks    = input.int(0, "Buffer SL (ticks)", minval = 0, group = grpE, tooltip = "Ajouté au-delà de la mèche choisie")
+minFvgTicks   = input.int(0, "Taille min. FVG (ticks)", minval = 0, group = grpE)
+expiryBars    = input.int(0, "Expiration de l'ordre (bougies, 0 = jamais)", minval = 0, group = grpE)
+maxTrades     = input.int(2, "Trades max par jour", minval = 1, group = grpE)
+closeEOS      = input.bool(true, "Clôturer la position en fin de fenêtre", group = grpE)
+fvgAfterSweep = input.bool(true, "La 1ère bougie du FVG/VI doit être ≥ bougie du sweep", group = grpE)
+maxSwingBars  = input.int(3, "Distance max. FVG/VI ↔ swing (bougies, 0 = illimité)", minval = 0, group = grpE, tooltip = "Le swing = plus haut (short) / plus bas (long) atteint depuis le sweep. La 1ère bougie du FVG/VI doit être à moins de N bougies de ce swing")
+oneOrderPerSweep = input.bool(true, "1 seul ordre par sweep", group = grpE, tooltip = "Après un ordre, on attend un nouveau sweep (évite les entrées loin du swing)")
+cancelTpMissed = input.bool(false, "Annuler si le TP est atteint avant l'entrée", group = grpE)
+
+grpV = "Affichage"
+showBoxes     = input.bool(true, "Afficher les boîtes de session", group = grpV)
+showLevels    = input.bool(true, "Afficher les high/low de session", group = grpV)
+showFvg       = input.bool(true, "Afficher le FVG / VI utilisé", group = grpV)
+showCancelled = input.bool(true, "Garder les ordres annulés", group = grpV)
+showTable     = input.bool(true, "Afficher les statistiques", group = grpV)
+colTP  = input.color(color.new(color.teal, 80), "Zone TP", group = grpV)
+colSL  = input.color(color.new(color.red, 80), "Zone SL", group = grpV)
+colFvg = input.color(color.new(color.orange, 80), "FVG", group = grpV)
+
+// ════════════════════════════════════════════════════════════════
+// TYPE SESSION
+// ════════════════════════════════════════════════════════════════
+type Sess
+    bool   enabled
+    string name
+    string sess
+    color  col
+    bool   wasIn  = false
+    bool   done   = false   // session terminée → niveaux actifs
+    float  h      = na
+    float  l      = na
+    int    startBar = na
+    bool   sweptH = false
+    bool   sweptL = false
+    box    bx     = na
+    line   hl     = na
+    line   ll     = na
+
+var array<Sess> sessions = array.from(
+     Sess.new(s1On, s1N, s1S, s1C),
+     Sess.new(s2On, s2N, s2S, s2C),
+     Sess.new(s3On, s3N, s3S, s3C),
+     Sess.new(s4On, s4N, s4S, s4C),
+     Sess.new(s5On, s5N, s5S, s5C))
+
+// ════════════════════════════════════════════════════════════════
+// ÉTAT
+// ════════════════════════════════════════════════════════════════
+bool inTrade = not na(time(timeframe.period, tradeSess, tz))
+
+// Nouveau jour de trading = début de la 1ère session (ASIA), sinon changement de date
+bool firstIn  = not na(time(timeframe.period, s1S, tz))
+int  dayNum   = dayofmonth(time, tz)
+bool newDay   = s1On ? firstIn and not firstIn[1] : dayNum != dayNum[1]
+
+var int   bias = 0             // 1 = cherche long (low sweepé), -1 = cherche short (high sweepé)
+var int   sweepBar = na
+var float swingPrice = na
+var int   swingBar = na
+var int   tradesCount = 0
+
+// Ordre / position
+var int   orderState = 0       // 0 = rien, 1 = ordre limite en attente, 2 = position ouverte
+var int   oDir = 0
+var float oEntry = na
+var float oSL = na
+var float oTP = na
+var int   oBar = na
+var int   fillBar = na
+var box   tpBox = na
+var box   slBox = na
+var box   fvgBox = na
+var line  entryLine = na
+
+// Stats
+var int   nWins = 0
+var int   nLosses = 0
+var int   nOther = 0
+var int   nCancel = 0
+var float totalR = 0.0
+
+bool   doCancel = false
+string cancelWhy = ""
+bool   doClose = false
+float  closeR = na
+string closeTxt = ""
+
+if newDay
+    bias := 0
+    sweepBar := na
+    tradesCount := 0
+    if orderState == 1
+        doCancel := true
+        cancelWhy := "Nouveau jour"
+
+// ════════════════════════════════════════════════════════════════
+// GESTION DE L'ORDRE EN COURS
+// ════════════════════════════════════════════════════════════════
+float risk = math.abs(oEntry - oSL)
+
+if orderState == 1 and bar_index > oBar and not doCancel
+    bool filled = oDir == 1 ? low <= oEntry : high >= oEntry
+    bool tpMissed = oDir == 1 ? high >= oTP : low <= oTP
+    if not inTrade
+        doCancel := true
+        cancelWhy := "Fin de fenêtre"
+    else if filled
+        orderState := 2
+        fillBar := bar_index
+        tradesCount += 1
+        box.set_bgcolor(tpBox, color.new(colTP, math.max(color.t(colTP) - 15, 0)))
+        box.set_bgcolor(slBox, color.new(colSL, math.max(color.t(colSL) - 15, 0)))
+        alert("Sweep FVG : ordre " + (oDir == 1 ? "LONG" : "SHORT") + " exécuté @ " + str.tostring(oEntry, format.mintick), alert.freq_once_per_bar)
+        // SL touché sur la bougie d'exécution (hypothèse conservatrice)
+        if oDir == 1 ? low <= oSL : high >= oSL
+            doClose := true
+            closeR := -1.0
+            closeTxt := "SL  -1R"
+    else if cancelTpMissed and tpMissed
+        doCancel := true
+        cancelWhy := "TP atteint sans entrée"
+    else if expiryBars > 0 and bar_index - oBar >= expiryBars
+        doCancel := true
+        cancelWhy := "Expiré"
+else if orderState == 2 and bar_index > fillBar
+    bool hitSL = oDir == 1 ? low <= oSL : high >= oSL
+    bool hitTP = oDir == 1 ? high >= oTP : low <= oTP
+    if hitSL
+        doClose := true
+        closeR := -1.0
+        closeTxt := "SL  -1R"
+    else if hitTP
+        doClose := true
+        closeR := rr
+        closeTxt := "TP  +" + str.tostring(rr) + "R"
+    else if closeEOS and not inTrade
+        doClose := true
+        closeR := (open - oEntry) * oDir / risk
+        closeTxt := "Fin fenêtre  " + str.tostring(closeR, "+0.00;-0.00") + "R"
+
+if orderState > 0 and not doCancel and not doClose
+    box.set_right(tpBox, bar_index + 1)
+    box.set_right(slBox, bar_index + 1)
+    line.set_x2(entryLine, bar_index + 1)
+
+if doCancel
+    nCancel += 1
+    if showCancelled
+        box.set_right(tpBox, bar_index)
+        box.set_right(slBox, bar_index)
+        line.set_x2(entryLine, bar_index)
+        box.set_bgcolor(tpBox, color.new(color.gray, 90))
+        box.set_bgcolor(slBox, color.new(color.gray, 90))
+        label.new(bar_index, oEntry, "Annulé\n" + cancelWhy, style = label.style_label_left, color = color.new(color.gray, 70), textcolor = color.white, size = size.tiny)
+    else
+        box.delete(tpBox)
+        box.delete(slBox)
+        line.delete(entryLine)
+        box.delete(fvgBox)
+    orderState := 0
+
+if doClose
+    if closeR >= rr
+        nWins += 1
+    else if closeR <= -1.0
+        nLosses += 1
+    else
+        nOther += 1
+    totalR += closeR
+    box.set_right(tpBox, bar_index)
+    box.set_right(slBox, bar_index)
+    line.set_x2(entryLine, bar_index)
+    color lc = closeR > 0 ? color.teal : color.red
+    float ly = closeR >= rr ? oTP : closeR <= -1.0 ? oSL : open
+    label.new(bar_index, ly, closeTxt, style = label.style_label_left, color = lc, textcolor = color.white, size = size.small)
+    alert("Sweep FVG : " + closeTxt, alert.freq_once_per_bar)
+    orderState := 0
+
+// ════════════════════════════════════════════════════════════════
+// SESSIONS : CONSTRUCTION DES NIVEAUX + DÉTECTION DES SWEEPS
+// ════════════════════════════════════════════════════════════════
+bool   anyH = false
+bool   anyL = false
+string hNames = ""
+string lNames = ""
+
+for s in sessions
+    if not s.enabled
+        continue
+    bool isIn = not na(time(timeframe.period, s.sess, tz))
+
+    if isIn and not s.wasIn
+        // Début de session : on remplace les anciens niveaux
+        s.h := high
+        s.l := low
+        s.startBar := bar_index
+        s.done := false
+        s.sweptH := false
+        s.sweptL := false
+        if showBoxes
+            s.bx := box.new(bar_index, high, bar_index, low, border_color = color.new(s.col, 50), bgcolor = s.col, text = s.name, text_size = size.small, text_color = color.new(color.gray, 20), text_halign = text.align_left, text_valign = text.align_top)
+    else if isIn
+        s.h := math.max(s.h, high)
+        s.l := math.min(s.l, low)
+        if showBoxes
+            box.set_top(s.bx, s.h)
+            box.set_bottom(s.bx, s.l)
+            box.set_right(s.bx, bar_index)
+    else if s.wasIn and not na(s.h)
+        // Fin de session : niveaux figés
+        s.done := true
+        if showLevels
+            s.hl := line.new(s.startBar, s.h, bar_index, s.h, color = color.new(s.col, 0), style = line.style_dashed)
+            s.ll := line.new(s.startBar, s.l, bar_index, s.l, color = color.new(s.col, 0), style = line.style_dashed)
+
+    if s.done and not isIn
+        if not s.sweptH and high > s.h
+            s.sweptH := true
+            line.set_x2(s.hl, bar_index)
+            if inTrade
+                anyH := true
+                hNames += (hNames == "" ? "" : " + ") + s.name
+        if not s.sweptL and low < s.l
+            s.sweptL := true
+            line.set_x2(s.ll, bar_index)
+            if inTrade
+                anyL := true
+                lNames += (lNames == "" ? "" : " + ") + s.name
+        if not s.sweptH
+            line.set_x2(s.hl, bar_index)
+        if not s.sweptL
+            line.set_x2(s.ll, bar_index)
+
+    s.wasIn := isIn
+
+if anyH and not anyL
+    bias := -1
+    sweepBar := bar_index
+    swingPrice := high
+    swingBar := bar_index
+    label.new(bar_index, high, "Sweep " + hNames + " H", style = label.style_label_down, color = color.new(color.red, 30), textcolor = color.white, size = size.tiny)
+else if anyL and not anyH
+    bias := 1
+    sweepBar := bar_index
+    swingPrice := low
+    swingBar := bar_index
+    label.new(bar_index, low, "Sweep " + lNames + " L", style = label.style_label_up, color = color.new(color.teal, 30), textcolor = color.white, size = size.tiny)
+else if anyH and anyL
+    bias := 0   // bougie englobante : on ignore
+
+// Suivi du swing : extrême atteint depuis le sweep
+if bias == -1 and bar_index > sweepBar and high > swingPrice
+    swingPrice := high
+    swingBar := bar_index
+else if bias == 1 and bar_index > sweepBar and low < swingPrice
+    swingPrice := low
+    swingBar := bar_index
+
+// Un nouveau sweep remplace l'ordre limite encore en attente
+if (anyH or anyL) and orderState == 1 and bar_index > oBar
+    nCancel += 1
+    if showCancelled
+        box.set_right(tpBox, bar_index)
+        box.set_right(slBox, bar_index)
+        line.set_x2(entryLine, bar_index)
+        box.set_bgcolor(tpBox, color.new(color.gray, 90))
+        box.set_bgcolor(slBox, color.new(color.gray, 90))
+        label.new(bar_index, oEntry, "Annulé\nNouveau sweep", style = label.style_label_left, color = color.new(color.gray, 70), textcolor = color.white, size = size.tiny)
+    else
+        box.delete(tpBox)
+        box.delete(slBox)
+        line.delete(entryLine)
+        box.delete(fvgBox)
+    orderState := 0
+
+// ════════════════════════════════════════════════════════════════
+// DÉTECTION FVG + PLACEMENT ORDRE LIMITE
+// ════════════════════════════════════════════════════════════════
+float minGap = minFvgTicks * syminfo.mintick
+float slBuf  = slBufTicks * syminfo.mintick
+bool  slOn2  = slCandle == "2ème bougie"
+bool  canSearch = inTrade and orderState == 0 and bias != 0 and tradesCount < maxTrades and not na(sweepBar)
+
+// Le pattern doit démarrer à/après la bougie du sweep (option) — n = nombre de bougies du pattern
+f_timingOk(int n) =>
+    int firstBar = bar_index - (n - 1)
+    bool afterSweep = fvgAfterSweep ? firstBar >= sweepBar : bar_index >= sweepBar
+    bool nearSwing  = maxSwingBars == 0 or math.abs(firstBar - swingBar) <= maxSwingBars
+    afterSweep and nearSwing
+
+f_entry(float top, float bot, int dir) =>
+    float proximal = dir == 1 ? top : bot
+    float distal   = dir == 1 ? bot : top
+    entryMode == "Début FVG" ? proximal : entryMode == "Fin FVG" ? distal : (top + bot) / 2
+
+// Corps des bougies (pour le VI)
+float bTop0 = math.max(open, close)
+float bBot0 = math.min(open, close)
+float bTop1 = math.max(open[1], close[1])
+float bBot1 = math.min(open[1], close[1])
+
+if canSearch
+    bool   found = false
+    float  top = na
+    float  bot = na
+    float  sl = na
+    int    nBars = 0
+    string kind = ""
+    bool   useFvg = zoneType != "VI seulement"
+    bool   useVi  = zoneType != "FVG seulement"
+    if bias == 1
+        if useFvg and f_timingOk(3) and low > high[2] and low - high[2] >= minGap
+            // FVG haussier : zone high[2] → low ; SL mèche basse de la bougie choisie
+            top := low
+            bot := high[2]
+            sl := (slOn2 ? low[1] : low[2]) - slBuf
+            nBars := 3
+            kind := "FVG"
+        else if useVi and f_timingOk(2) and close > open and close[1] > open[1] and bBot0 > bTop1 and low <= high[1] and bBot0 - bTop1 >= minGap
+            // VI haussier : gap entre les corps, mèches qui se chevauchent ; SL mèche basse de la bougie choisie
+            top := bBot0
+            bot := bTop1
+            sl := (slOn2 ? low : low[1]) - slBuf
+            nBars := 2
+            kind := "VI"
+    else if bias == -1
+        if useFvg and f_timingOk(3) and high < low[2] and low[2] - high >= minGap
+            // FVG baissier : zone high → low[2] ; SL mèche haute de la bougie choisie
+            top := low[2]
+            bot := high
+            sl := (slOn2 ? high[1] : high[2]) + slBuf
+            nBars := 3
+            kind := "FVG"
+        else if useVi and f_timingOk(2) and close < open and close[1] < open[1] and bTop0 < bBot1 and high >= low[1] and bBot1 - bTop0 >= minGap
+            // VI baissier ; SL mèche haute de la bougie choisie
+            top := bBot1
+            bot := bTop0
+            sl := (slOn2 ? high : high[1]) + slBuf
+            nBars := 2
+            kind := "VI"
+    bool  isMarket = orderType == "Marché"
+    float entry = nBars > 0 ? (isMarket ? close : f_entry(top, bot, bias)) : na
+    found := nBars > 0 and (bias == 1 ? entry > sl : sl > entry)
+    if found
+        oDir := bias
+        oEntry := entry
+        oSL := sl
+        oTP := entry + oDir * rr * math.abs(entry - sl)
+        oBar := bar_index
+        if oneOrderPerSweep
+            bias := 0
+        color cTP = colTP
+        color cSL = colSL
+        if isMarket
+            // Exécution immédiate à la clôture → position ouverte
+            orderState := 2
+            fillBar := bar_index
+            tradesCount += 1
+            cTP := color.new(colTP, math.max(color.t(colTP) - 15, 0))
+            cSL := color.new(colSL, math.max(color.t(colSL) - 15, 0))
+        else
+            orderState := 1
+        tpBox := box.new(bar_index, math.max(oEntry, oTP), bar_index + 1, math.min(oEntry, oTP), border_color = na, bgcolor = cTP)
+        slBox := box.new(bar_index, math.max(oEntry, oSL), bar_index + 1, math.min(oEntry, oSL), border_color = na, bgcolor = cSL)
+        entryLine := line.new(bar_index, oEntry, bar_index + 1, oEntry, color = color.gray, width = 1)
+        if showFvg
+            fvgBox := box.new(bar_index - (nBars - 1), top, bar_index, bot, border_color = color.new(colFvg, 40), bgcolor = colFvg, text = kind, text_size = size.tiny, text_color = color.new(color.orange, 0))
+        alert("Sweep FVG : " + (isMarket ? "entrée marché " : "ordre limite ") + kind + " " + (oDir == 1 ? "LONG" : "SHORT") + " @ " + str.tostring(oEntry, format.mintick) + " | SL " + str.tostring(oSL, format.mintick) + " | TP " + str.tostring(oTP, format.mintick), alert.freq_once_per_bar)
+
+// ════════════════════════════════════════════════════════════════
+// STATISTIQUES
+// ════════════════════════════════════════════════════════════════
+var table stats = table.new(position.top_right, 2, 7, bgcolor = color.new(color.black, 20), border_width = 1)
+if showTable and barstate.islast
+    int   nTrades = nWins + nLosses + nOther
+    float wr = nTrades > 0 ? nWins * 100.0 / nTrades : 0.0
+    table.cell(stats, 0, 0, "Trades", text_color = color.white, text_size = size.small)
+    table.cell(stats, 1, 0, str.tostring(nTrades), text_color = color.white, text_size = size.small)
+    table.cell(stats, 0, 1, "Gagnants", text_color = color.white, text_size = size.small)
+    table.cell(stats, 1, 1, str.tostring(nWins), text_color = color.teal, text_size = size.small)
+    table.cell(stats, 0, 2, "Perdants", text_color = color.white, text_size = size.small)
+    table.cell(stats, 1, 2, str.tostring(nLosses), text_color = color.red, text_size = size.small)
+    table.cell(stats, 0, 3, "Clôt. fin fenêtre", text_color = color.white, text_size = size.small)
+    table.cell(stats, 1, 3, str.tostring(nOther), text_color = color.white, text_size = size.small)
+    table.cell(stats, 0, 4, "Ordres annulés", text_color = color.white, text_size = size.small)
+    table.cell(stats, 1, 4, str.tostring(nCancel), text_color = color.gray, text_size = size.small)
+    table.cell(stats, 0, 5, "Win rate", text_color = color.white, text_size = size.small)
+    table.cell(stats, 1, 5, str.tostring(wr, "0.0") + " %", text_color = color.white, text_size = size.small)
+    table.cell(stats, 0, 6, "Total R", text_color = color.white, text_size = size.small)
+    table.cell(stats, 1, 6, str.tostring(totalR, "+0.00;-0.00"), text_color = totalR >= 0 ? color.teal : color.red, text_size = size.small)

@@ -23,6 +23,26 @@ def test_timeframe_normalisation_and_ordering():
     assert not tf_mod.can_resample("1D", "15s")
 
 
+def test_custom_timeframes():
+    """Any "<n><unit>" timeframe can be requested, as long as the data builds it."""
+    assert tf_mod.normalize("2m") == "2m"
+    assert tf_mod.normalize("45S") == "45s"
+    assert tf_mod.normalize("3h") == "3h"
+    assert tf_mod.seconds("2m") == 120
+    assert tf_mod.can_resample("15s", "45s")
+    assert not tf_mod.can_resample("15s", "20s")
+    with pytest.raises(ValueError):
+        tf_mod.normalize("abc")
+    with pytest.raises(ValueError):
+        tf_mod.normalize("0m")
+    # a 15s series can be aggregated to a custom 45s without inventing candles
+    s = make_series([100, 101, 102, 103, 104, 105], step=15)
+    c = resample(s, "45s")
+    assert len(c) >= 1
+    assert (c.ts % 45 == 0).all()
+    assert c.high[0] == max(x for t, x in zip(s.ts, s.high) if t - t % 45 == c.ts[0])
+
+
 def test_never_fabricate_finer_candles():
     """A 15s series must never be turned into 1s or 5s candles."""
     s = make_series([100, 101, 102, 103], step=15)

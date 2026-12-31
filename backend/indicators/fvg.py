@@ -42,6 +42,8 @@ class Zone:
     invalidated_at: int | None = None
     origin_time: int = 0
     inverse: bool = False
+    #: right edge of the box = the 3rd candle of the pattern (never a future bar)
+    end_time: int | None = None
 
     @property
     def mid(self) -> float:
@@ -50,6 +52,7 @@ class Zone:
     def to_dict(self) -> dict:
         return {"id": self.zid, "direction": self.direction, "top": self.top,
                 "bottom": self.bottom, "startTime": self.start_time,
+                "endTime": self.end_time,
                 "availableAt": self.available_at, "status": self.status,
                 "mitigatedAt": self.mitigated_at, "invalidatedAt": self.invalidated_at,
                 "inverse": self.inverse}
@@ -83,7 +86,7 @@ class _ATR:
 class FairValueGap(BaseIndicator):
     id = "fvg"
     name = "Fair Value Gap"
-    version = "1.0.0"
+    version = "1.2.0"
     description = "Fair Value Gaps and their Inverse (IFVG) after inversion."
     category = "imbalance"
     candle_priority = 40
@@ -93,8 +96,8 @@ class FairValueGap(BaseIndicator):
         "mitigation": {"default": "wick", "type": "select", "label": "Mitigation mode",
                        "options": [["close", "Close"], ["wick", "Wick"], ["avg", "Midpoint"]]},
         "inverse": {"default": True, "type": "bool", "label": "Track IFVG"},
-        "max_zones": {"default": 60, "type": "number", "label": "Max drawn zones", "min": 5, "max": 500, "step": 5},
-        "show_midline": {"default": True, "type": "bool", "label": "Show midline"},
+        "max_zones": {"default": 200, "type": "number", "label": "Max drawn zones", "min": 5, "max": 500, "step": 5},
+        "show_midline": {"default": False, "type": "bool", "label": "Show midline"},
         "bull_color": {"default": BULL_COLOR, "type": "color", "label": "Bullish colour"},
         "bear_color": {"default": BEAR_COLOR, "type": "color", "label": "Bearish colour"},
     }
@@ -104,6 +107,7 @@ class FairValueGap(BaseIndicator):
         self.zones: list[Zone] = []
         self.ifvgs: list[Zone] = []
         self._n = 0
+        self._recent: list[int] = []                          # last 3 bar times
         self._bar2: tuple[float, float, int] | None = None   # (high, low, time) of i-2
         self._last: tuple[float, float, float, float, int] | None = None  # o,h,l,c,t
         self._seq = 0
@@ -111,6 +115,7 @@ class FairValueGap(BaseIndicator):
     # ── per bar ──────────────────────────────────────────────────────────
     def on_bar(self, bar: Bar, context: IndicatorContext | None = None) -> None:
         self._n += 1
+        self._recent = (self._recent + [bar.t])[-3:]
         atr = self.atr.update(bar)
         self._maybe_create(bar, atr)
         self._update_zones(bar)
@@ -134,7 +139,8 @@ class FairValueGap(BaseIndicator):
         if top <= bottom:
             return
         self._seq += 1
-        z = Zone(self._seq, direction, top, bottom, start, available_at=bar.t, origin_time=p2)
+        z = Zone(self._seq, direction, top, bottom, start, available_at=bar.t,
+                 origin_time=p2, end_time=bar.t)
         self.zones.append(z)
         self.emit("fvg", bar, direction="bullish" if direction == BULL else "bearish",
                   level=z.mid, fvgId=z.zid, top=z.top, bottom=z.bottom)
@@ -164,8 +170,12 @@ class FairValueGap(BaseIndicator):
 
     def _invert(self, z: Zone, bar: Bar) -> None:
         self._seq += 1
+        # the inverse box is drawn on its own 3 candles: the two before the
+        # inversion candle and the inversion candle itself (compact, like the FVG)
+        inv_start = self._recent[0] if len(self._recent) >= 3 else z.start_time
         inv = Zone(self._seq, BEAR if z.direction == BULL else BULL, z.top, z.bottom,
-                   z.start_time, available_at=bar.t, origin_time=z.start_time, inverse=True)
+                   inv_start, available_at=bar.t, origin_time=z.start_time,
+                   inverse=True, end_time=bar.t)
         self.ifvgs.append(inv)
         self._draw(inv)
         self.emit("ifvg", bar, direction="bearish" if inv.direction == BEAR else "bullish",
@@ -188,25 +198,32 @@ class FairValueGap(BaseIndicator):
         bull = z.direction == BULL
         base_col = self.params["bull_color"] if bull else self.params["bear_color"]
         col = base_col if not z.inverse else ("#b25b9e" if bull else "#9e5bb2")
-        opacity = {"active": 0.16, "mitigated": 0.09, "invalidated": 0.04}[z.status]
+        # light translucent fill: the gap stays readable without hiding candles
+        opacity = {"active": 0.13, "mitigated": 0.08, "invalidated": 0.05}[z.status]
         wid = f"fvg:{'inv' if z.inverse else 'gap'}:{z.zid}"
         label = ("IFVG" if z.inverse else "FVG") + (" ↑" if bull else " ↓")
         self.put_visual(self.make_visual(
-            "rectangle", wid, start=z.start_time, end=None,
+            "rectangle", wid, start=z.start_time, end=z.end_time,
             available_at=z.available_at,
             status=z.status, top=z.top, bottom=z.bottom,
-            direction="bullish" if bull else "bearish", extendRight=z.status == "active",
-            style={"fillColor": rgba(col, opacity), "borderColor": rgba(col, 0.6),
-                   "borderWidth": 1},
+            direction="bullish" if bull else "bearish", extendRight=False,
+            # the box covers the 3 candles that form the gap (candle 1 -> 3),
+            # light fill plus two thin horizontal edges only
+            style={"fillColor": rgba(col, opacity), "borderColor": rgba(col, 0.55),
+                   "borderWidth": 1, "borderSides": "tb"},
             label=label, inverse=z.inverse,
         ))
+        mid_id = f"{wid}:mid"
         if self.params["show_midline"] and z.status == "active":
             self.put_visual(self.make_visual(
-                "horizontalLine", f"{wid}:mid", start=z.start_time, end=z.invalidated_at,
+                "horizontalLine", mid_id, start=z.start_time, end=z.end_time,
                 available_at=z.available_at, status=z.status, price=z.mid,
-                extendRight=z.invalidated_at is None,
+                extendRight=False,
                 style={"color": rgba(col, 0.45), "lineWidth": 1, "lineStyle": 2},
             ))
+        else:
+            # a mitigated/invalidated zone no longer shows a midline
+            self.visuals.pop(mid_id, None)
         self._prune()
 
     def _prune(self) -> None:

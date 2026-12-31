@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ChartCanvas, { type ChartApi } from '@/components/chart/ChartCanvas';
-import { DrawToolbar, useDrawingTools, useInstrumentSpec } from '@/components/chart/DrawTools';
+import { ToolsHud, useDrawingTools, useInstrumentSpec } from '@/components/chart/DrawTools';
+import { ChartOptionsBar, useChartOptions } from '@/components/chart/ChartOptions';
+import { useChartTimeframes } from '@/components/chart/useTimeframes';
+import { tfSeconds } from '@/lib/timeframes';
 import IndicatorPanel, { type IndicatorState } from '@/components/indicators/IndicatorPanel';
 import { api, qs } from '@/lib/api';
 import { fmtFull, nyDateToTs, tsToDateInput } from '@/lib/time';
@@ -66,24 +69,30 @@ export default function ViewerPage() {
     })();
   }, []);
 
+  const [baseSeconds, setBaseSeconds] = useState(15);
   useEffect(() => {
     (async () => {
       try {
-        const r = await api.get<{ available: string[] }>(`/api/timeframes${qs({ instrument })}`);
+        const r = await api.get<{ available: string[]; base?: string[] }>(
+          `/api/timeframes${qs({ instrument })}`,
+        );
         setTimeframes(r.available);
+        const b = (r.base ?? [])[0];
+        if (b) setBaseSeconds(tfSeconds(b) || 15);
       } catch {
         setTimeframes([]);
       }
     })();
   }, [instrument]);
 
-  const barSeconds = useMemo(() => {
-    const map: Record<string, number> = {
-      '1s': 1, '5s': 5, '15s': 15, '30s': 30, '1m': 60, '3m': 180, '5m': 300,
-      '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1D': 86400, '1W': 604800,
-    };
-    return map[timeframe] ?? 15;
-  }, [timeframe]);
+  // the standard timeframes plus the ones created by the user
+  const chartTfs = useChartTimeframes(
+    timeframes.length ? timeframes : ['15s'],
+    baseSeconds,
+  );
+  const chartTimeframes = chartTfs.list;
+
+  const barSeconds = useMemo(() => tfSeconds(timeframe) || 15, [timeframe]);
 
   // ── load candles ───────────────────────────────────────────────────────
   const loadCandles = useCallback(
@@ -204,6 +213,7 @@ export default function ViewerPage() {
 
   const spec = useInstrumentSpec(instrument);
   const drawTools = useDrawingTools(instrument, spec);
+  const chartOptions = useChartOptions();
   const activeVisuals = useMemo(
     () => [...drawTools.visuals, ...visuals],
     [drawTools.visuals, visuals],
@@ -236,7 +246,7 @@ export default function ViewerPage() {
                 value={timeframe}
                 onChange={(e) => setTimeframe(e.target.value)}
               >
-                {(timeframes.length ? timeframes : ['15s']).map((t) => (
+                {chartTimeframes.map((t) => (
                   <option key={t} value={t}>
                     {t}
                   </option>
@@ -306,7 +316,6 @@ export default function ViewerPage() {
           </div>
         )}
         <div className="panel overflow-hidden p-2">
-          <DrawToolbar tools={drawTools} spec={spec} />
           <ChartCanvas
             candles={candles}
             visuals={activeVisuals}
@@ -315,10 +324,35 @@ export default function ViewerPage() {
             height={640}
             showOverlay={showOverlay}
             showCandleColors={showColors}
+            showVolume={chartOptions.options.volume}
+            showGrid={chartOptions.options.grid}
+            showLastPrice={chartOptions.options.lastPrice}
+            showWicks={chartOptions.options.wicks}
             onCrosshair={setCrosshair}
             onVisibleRange={onVisibleRange}
+            timeframes={chartTimeframes}
+            timeframe={timeframe}
+            onTimeframeChange={setTimeframe}
+            onAddTimeframe={chartTfs.add}
+            customTimeframes={chartTfs.custom}
+            onRemoveTimeframe={chartTfs.remove}
+            baseSeconds={baseSeconds}
+            hud={
+              <>
+                <ToolsHud tools={drawTools} spec={spec} />
+                <ChartOptionsBar
+                  options={chartOptions.options}
+                  onChange={chartOptions.setOption}
+                  onReset={chartOptions.reset}
+                />
+              </>
+            }
             onPointClick={drawTools.onPointClick}
             cursor={drawTools.tool ? 'crosshair' : undefined}
+            drawings={drawTools.drawings}
+            selectedDrawingId={drawTools.selected}
+            onSelectDrawing={drawTools.tool ? undefined : drawTools.select}
+            onChangeDrawing={drawTools.update}
             onReady={(a) => {
               chartApi.current = a;
             }}

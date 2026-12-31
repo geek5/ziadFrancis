@@ -1,0 +1,645 @@
+//@version=6
+indicator("1st Presented FVG (ICT)", overlay=true, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
+
+// ── Réglages (regroupés par étape) ──────────────────────────────────────────
+tz        = input.string("America/New_York", "Fuseau horaire", group="1 · Détection du 1er FVG")
+reqQual   = input.bool(true, "Exiger la qualification", group="1 · Détection du 1er FVG")
+qualMode  = input.string("N bougies", "Mode de qualification", options=["N bougies", "Extrême de c1", "Clôture de c2 au-delà de c1", "Range de la séance (depuis 9h30)"], group="1 · Détection du 1er FVG", tooltip="La bougie du milieu (c2) doit : N bougies = dépasser l'extrême des N bougies précédentes ; Extrême de c1 = dépasser l'extrême de c1 ; Clôture = clôturer au-delà de c1 ; Range de la séance = faire un nouveau plus haut / plus bas depuis 9h30.")
+qualN     = input.int(5, "N (mode N bougies)", minval=1, maxval=30, group="1 · Détection du 1er FVG")
+allow930  = input.bool(true, "La bougie de 9h30 peut être la bougie du milieu", group="1 · Détection du 1er FVG", tooltip="FVG 9h29-9h30-9h31 (exemples ICT). La 1re bougie doit être la minute juste avant : le gap d'ouverture n'est pas un FVG.")
+
+zoneMode  = input.string("FVG seul", "Zone", options=["FVG seul", "FVG consécutifs", "VI + FVG", "FVG consécutifs + VI"], group="2 · Zone", tooltip="Consécutifs : les FVG de même sens sur des bougies d'affilée forment une seule zone. VI : ajoute les volume imbalances adjacents.")
+chainPick = input.string("Première FVG de la chaîne", "Bougies de référence (stops 1re / 2e / 3e bougie)", options=["Première FVG de la chaîne", "Dernière FVG de la chaîne"], group="2 · Zone")
+endHour   = input.int(15, "Fin de la zone : heure", minval=0, maxval=23, group="2 · Zone", inline="fin")
+endMin    = input.int(45, "minute", minval=0, maxval=59, group="2 · Zone", inline="fin")
+showStop  = input.bool(true, "Ligne du côté lointain (stop de la zone)", group="2 · Zone")
+showMid   = input.bool(true, "Ligne du milieu (50 %)", group="2 · Zone")
+showTap   = input.bool(true, "Marquer le premier retour (TAP)", group="2 · Zone")
+colBull   = input.color(color.new(color.green, 80), "Zone haussière", group="2 · Zone", inline="col")
+colBear   = input.color(color.new(color.red, 80), "baissière", group="2 · Zone", inline="col")
+
+showOrd   = input.bool(true, "Afficher l'ordre (limite sur le bord proche)", group="3 · Ordre : entrée et stop")
+useConf   = input.bool(false, "Confirmation : nouveau FVG dans le sens du trade après la touche", group="3 · Ordre : entrée et stop", tooltip="À la touche, attendre un nouveau FVG 1 min dans le sens du trade, puis entrée au marché à l'ouverture suivante ; annulé si la zone casse en clôture. Testé 2019-2026 (stop Rectangle, objectif final 3 R) : NQ +0,20 R, MNQ +0,17 R ; non confirmé en juillet-octobre 2026.")
+confWait  = input.int(30, "Délai maximum de la confirmation (minutes)", minval=1, maxval=240, group="3 · Ordre : entrée et stop")
+limLevel  = input.string("Bord proche du FVG de confirmation", "Type « Limite » après confirmation : niveau", options=["Bord proche du FVG de confirmation", "Milieu du FVG de confirmation", "Bord de la zone"], group="3 · Ordre : entrée et stop", tooltip="Quand le type est « Limite » et qu'une confirmation a eu lieu. Testé 2019-2026 (stop Rectangle, 3 R) : bord proche du FVG MNQ +0,075 R, NQ +0,086 R ; milieu ≈ pareil ; bord de la zone négatif ; marché après confirmation (Auto) meilleur : MNQ +0,169 R, NQ +0,198 R.")
+stopMode  = input.string("Rectangle (FVG)", "Stop initial", options=["Rectangle (FVG)", "Swing le plus proche", "1re bougie", "2e bougie"], group="3 · Ordre : entrée et stop", tooltip="Rectangle : 1 tick au-delà du côté lointain. Swing : swing 3/3 depuis 9h30 le plus proche de l'entrée. 1re / 2e bougie : extrême de cette bougie de la zone.")
+ordType1  = input.string("Auto", "Type d'ordre", options=["Auto", "Limite", "Marché"], group="3 · Ordre : entrée et stop", tooltip="Auto (version testée) : limite à la touche, marché après une confirmation ou à l'inversion. Limite : ordre au niveau (bord proche ; après une confirmation, on attend que le prix revienne à ce niveau). Marché : entrée à l'ouverture de la bougie suivant la touche ; après une confirmation, à l'ouverture de la bougie où elle est connue (version testée).")
+
+partR     = input.float(1.0, "Partiel à (R)", minval=0.1, step=0.1, group="4 · Gestion de l'ordre")
+partFrac  = input.float(0.5, "Part sortie au partiel (max 90 %)", minval=0.0, maxval=0.9, step=0.1, group="4 · Gestion de l'ordre", tooltip="Le partiel ne ferme jamais l'ordre. Pour tout sortir à un niveau : « Objectif final ».")
+partMode  = input.string("Niveau en R", "Partiel déclenché sur", options=["Niveau en R", "Swing opposé le plus proche", "Premier des deux"], group="4 · Gestion de l'ordre")
+beAfterPart = input.bool(true, "Stop à l'entrée après le partiel", group="4 · Gestion de l'ordre")
+finalR    = input.float(0.0, "Objectif final (R, 0 = aucun)", minval=0.0, step=0.1, group="4 · Gestion de l'ordre")
+oppAction = input.string("Aucune", "Quand le prix dépasse le swing opposé", options=["Aucune", "Stop à l'entrée (break-even)", "Stop sur le dernier swing créé"], group="4 · Gestion de l'ordre")
+oppScope  = input.string("Depuis la veille 18h00 (Globex)", "Swings opposés : portée", options=["Depuis 9h30", "Depuis 8h00", "Depuis la veille 18h00 (Globex)"], group="4 · Gestion de l'ordre")
+oppMinR   = input.float(0.0, "Swings opposés : distance minimale (R)", minval=0.0, step=0.1, group="4 · Gestion de l'ordre")
+useTrail  = input.bool(true, "Stop de suivi après le partiel", group="4 · Gestion de l'ordre")
+trailMode = input.string("Swing", "Stop de suivi : swings retenus", options=["Swing", "Swing + FVG", "Swing + 2 FVG consécutifs"], group="4 · Gestion de l'ordre")
+ordEndH   = input.int(15, "Sortie forcée : heure", minval=0, maxval=23, group="4 · Gestion de l'ordre", inline="so")
+ordEndM   = input.int(59, "minute", minval=0, maxval=59, group="4 · Gestion de l'ordre", inline="so")
+costTicks = input.float(0.0, "Frais aller-retour (ticks)", minval=0.0, step=0.1, group="4 · Gestion de l'ordre")
+beOpp     = oppAction != "Aucune"
+
+
+showDash  = input.bool(true, "Afficher le tableau de statistiques", group="5 · Tableau")
+dashPos   = input.string("Haut droite", "Position", options=["Haut droite", "Haut gauche", "Bas droite", "Bas gauche"], group="5 · Tableau")
+
+pf = math.min(partFrac, 0.9)   // une valeur sauvegardée > 90 % est ramenée à 90 % : le partiel ne ferme jamais l'ordre
+
+// ── Détection sur graphique 1 min (quel que soit le graphique affiché) ─────
+// Le 1er FVG dont c3 clôture au plus tard à 10:00 ; c1, c2, c3 dans 09:30-10:00.
+detect() =>
+    var float rTop = na      // union des FVG (sans VI)
+    var float rBot = na
+    var float vLo  = na      // VI(c1,c2) : extension du côté bas (haussier) / haut (baissier)
+    var float vHi  = na      // VI(c2,c3) de la dernière bougie
+    var int   dir = 0
+    var int   t0  = na
+    var int   t2  = na      // heure d'ouverture de la bougie du milieu (celle qui contient le FVG)
+    var int   lastBar = na
+    var float e1Lo = na
+    var float e1Hi = na
+    var float e2Lo = na
+    var float e2Hi = na
+    var float e3Lo = na
+    var float e3Hi = na
+    var float l1Lo = na
+    var float l1Hi = na
+    var float l2Lo = na
+    var float l2Hi = na
+    var float l3Lo = na
+    var float l3Hi = na
+    var int   ver = 0
+    var bool  found = false
+    if hour(time, "America/New_York") == 9 and minute(time, "America/New_York") == 30
+        rTop := na
+        rBot := na
+        vLo := na
+        vHi := na
+        dir := 0
+        t0 := na
+        lastBar := na
+        found := false
+    hiN = ta.highest(high, qualN)[2]
+    loN = ta.lowest(low, qualN)[2]
+    // range de la séance depuis 9h30 (inclut la bougie courante) ; [2] = jusqu'à la 1re bougie du FVG
+    var float sesHi = na
+    var float sesLo = na
+    mNY = hour(time, "America/New_York") * 60 + minute(time, "America/New_York")
+    if mNY == 570
+        sesHi := high
+        sesLo := low
+    else if mNY > 570 and mNY < 960
+        sesHi := math.max(sesHi, high)
+        sesLo := math.min(sesLo, low)
+    // fenêtre : 3e bougie à partir de 9h32 (ou 9h31 si la bougie de 9h30 peut être celle du milieu, avec une 1re bougie à la minute précédente)
+    consec = time[2] == time - 120000
+    inC3 = allow930 ? (not na(time("1", "0931-1000", "America/New_York")) and consec) : not na(time("1", "0932-1000", "America/New_York"))
+    bull = low > high[2]
+    bear = high < low[2]
+    // volume imbalances de la bougie courante : VI(c1,c2) = entre [2] et [1] ; VI(c2,c3) = entre [1] et [0]
+    bodyLo0 = math.min(open, close)
+    bodyHi0 = math.max(open, close)
+    bodyLo1 = math.min(open[1], close[1])
+    bodyHi1 = math.max(open[1], close[1])
+    bodyLo2 = math.min(open[2], close[2])
+    bodyHi2 = math.max(open[2], close[2])
+    useChain = zoneMode == "FVG consécutifs" or zoneMode == "FVG consécutifs + VI"
+    useVI    = zoneMode == "VI + FVG" or zoneMode == "FVG consécutifs + VI"
+    if inC3 and not found
+        rngB = na(sesHi[2]) or mNY[2] < 570 or high[1] > sesHi[2]          // bougie du milieu = 9h30 : aucun range avant, qualifiée
+        rngS = na(sesLo[2]) or mNY[2] < 570 or low[1] < sesLo[2]
+        qualBull = qualMode == "N bougies" ? high[1] > hiN : qualMode == "Extrême de c1" ? high[1] > high[2] : qualMode == "Range de la séance (depuis 9h30)" ? rngB : close[1] > high[2]
+        qualBear = qualMode == "N bougies" ? low[1] < loN : qualMode == "Extrême de c1" ? low[1] < low[2] : qualMode == "Range de la séance (depuis 9h30)" ? rngS : close[1] < low[2]
+        ok = bull and (qualBull or not reqQual) or bear and (qualBear or not reqQual)
+        if ok
+            found := true
+            dir := bull ? 1 : -1
+            rTop := bull ? low : low[2]
+            rBot := bull ? high[2] : high
+            t0  := time_close
+            t2  := time[1]
+            lastBar := bar_index
+            e1Lo := low[2]
+            e1Hi := high[2]
+            e2Lo := low[1]
+            e2Hi := high[1]
+            e3Lo := low
+            e3Hi := high
+            l3Lo := low
+            l3Hi := high
+            l1Lo := low[2]
+            l1Hi := high[2]
+            l2Lo := low[1]
+            l2Hi := high[1]
+            ver := 0
+            if bull
+                vLo := bodyLo1 > bodyHi2 and low[1] <= high[2] ? bodyHi2 : na
+                vHi := bodyLo0 > bodyHi1 and low <= high[1] ? bodyLo0 : na
+            else
+                vLo := bodyHi1 < bodyLo2 and high[1] >= low[2] ? bodyLo2 : na
+                vHi := bodyHi0 < bodyLo1 and high >= low[1] ? bodyHi0 : na
+            // FVG consécutifs vers l'arrière : FVG de même sens directement avant (c3 = [k], c2 = [k+1] à 9h30 au plus tôt)
+            if useChain
+                int kk = 0
+                for k = 1 to 8
+                    c2ok = hour(time[k + 1], "America/New_York") * 60 + minute(time[k + 1], "America/New_York") >= 570
+                    isF = dir > 0 ? low[k] > high[k + 2] : high[k] < low[k + 2]
+                    if c2ok and isF and k == kk + 1
+                        kk := k
+                        if dir > 0
+                            rBot := math.min(rBot, high[k + 2])
+                            rTop := math.max(rTop, low[k])
+                        else
+                            rBot := math.min(rBot, high[k])
+                            rTop := math.max(rTop, low[k + 2])
+                    else
+                        break
+                if kk > 0
+                    t2 := time[kk + 1]
+                    e1Lo := low[kk + 2]
+                    e1Hi := high[kk + 2]
+                    e2Lo := low[kk + 1]
+                    e2Hi := high[kk + 1]
+                    e3Lo := low[kk]
+                    e3Hi := high[kk]
+                    // VI(c1,c2) de la plus ancienne bougie de la chaîne : c1 = [kk+2], c2 = [kk+1]
+                    b1Lo = math.min(open[kk + 1], close[kk + 1])
+                    b1Hi = math.max(open[kk + 1], close[kk + 1])
+                    b2Lo = math.min(open[kk + 2], close[kk + 2])
+                    b2Hi = math.max(open[kk + 2], close[kk + 2])
+                    if dir > 0
+                        vLo := b1Lo > b2Hi and low[kk + 1] <= high[kk + 2] ? b2Hi : na
+                    else
+                        vLo := b1Hi < b2Lo and high[kk + 1] >= low[kk + 2] ? b2Lo : na
+    else if inC3 and found and useChain and bar_index == lastBar + 1 and (dir > 0 ? bull : bear)
+        lastBar := bar_index
+        l1Lo := low[2]
+        l1Hi := high[2]
+        l2Lo := low[1]
+        l2Hi := high[1]
+        l3Lo := low
+        l3Hi := high
+        ver += 1
+        if dir > 0
+            rBot := math.min(rBot, high[2])
+            rTop := math.max(rTop, low)
+            vHi := bodyLo0 > bodyHi1 and low <= high[1] ? bodyLo0 : na
+        else
+            rBot := math.min(rBot, high)
+            rTop := math.max(rTop, low[2])
+            vHi := bodyHi0 < bodyLo1 and high >= low[1] ? bodyHi0 : na
+    // zone finale : bullish = [min(rBot, vLo), max(rTop, vHi)] ; baissier : haut étendu par vLo, bas par vHi
+    top = rTop
+    bot = rBot
+    if useVI and found
+        if dir > 0
+            bot := na(vLo) ? rBot : math.min(rBot, vLo)
+            top := na(vHi) ? rTop : math.max(rTop, vHi)
+        else
+            top := na(vLo) ? rTop : math.max(rTop, vLo)
+            bot := na(vHi) ? rBot : math.min(rBot, vHi)
+    [top, bot, dir, t0, ver, e1Lo, e1Hi, e2Lo, e2Hi, l1Lo, l1Hi, l2Lo, l2Hi, t2, e3Lo, e3Hi, l3Lo, l3Hi]
+
+// Valeurs de la dernière bougie 1 min CLÔTURÉE seulement (aucun dessin avant la confirmation, pas de repaint en temps réel / replay)
+detectConfirmed() =>
+    [top, bot, dir, t0, ver, e1Lo, e1Hi, e2Lo, e2Hi, l1Lo, l1Hi, l2Lo, l2Hi, t2, e3Lo, e3Hi, l3Lo, l3Hi] = detect()
+    [top[1], bot[1], dir[1], t0[1], ver[1], e1Lo[1], e1Hi[1], e2Lo[1], e2Hi[1], l1Lo[1], l1Hi[1], l2Lo[1], l2Hi[1], t2[1], e3Lo[1], e3Hi[1], l3Lo[1], l3Hi[1]]
+
+[zTop, zBot, zDir, zT0, zVer, zF1Lo, zF1Hi, zF2Lo, zF2Hi, zL1Lo, zL1Hi, zL2Lo, zL2Hi, zT2, zF3Lo, zF3Hi, zL3Lo, zL3Hi] = request.security(syminfo.tickerid, "1", detectConfirmed(), lookahead=barmerge.lookahead_off)
+
+lastPick = chainPick == "Dernière FVG de la chaîne"
+zE1Lo = lastPick ? zL1Lo : zF1Lo
+zE1Hi = lastPick ? zL1Hi : zF1Hi
+zE2Lo = lastPick ? zL2Lo : zF2Lo
+zE2Hi = lastPick ? zL2Hi : zF2Hi
+zE3Lo = lastPick ? zL3Lo : zF3Lo
+zE3Hi = lastPick ? zL3Hi : zF3Hi
+
+// ── Dessin ──────────────────────────────────────────────────────────────────
+endTime = timestamp(tz, year(time, tz), month(time, tz), dayofmonth(time, tz), endHour, endMin, 0)
+newZone = zDir != 0 and (na(zT0[1]) or zT0 != zT0[1])
+
+var box   bx   = na
+var line  stp  = na
+var line  mid  = na
+var bool  tapped = false
+var bool  inverted = false
+var int   zEnd = na
+
+if newZone
+    tapped := false
+    inverted := false
+    zEnd := endTime
+    bx := box.new(zT2, zTop, zEnd, zBot, xloc=xloc.bar_time, border_width=0, bgcolor=zDir > 0 ? colBull : colBear)
+    label.new(zT0, zDir > 0 ? zBot : zTop, zDir > 0 ? (zoneMode == "FVG seul" ? "1er FVG ▲" : "1re zone ▲") : (zoneMode == "FVG seul" ? "1er FVG ▼" : "1re zone ▼"), xloc=xloc.bar_time, style=zDir > 0 ? label.style_label_up : label.style_label_down, color=zDir > 0 ? color.green : color.red, textcolor=color.white, size=size.small)
+    if showMid
+        mp = (zTop + zBot) / 2
+        mid := line.new(zT2, mp, zEnd, mp, xloc=xloc.bar_time, color=color.new(color.white, 20), style=line.style_dotted)
+    if showStop
+        sp = zDir > 0 ? zBot - syminfo.mintick : zTop + syminfo.mintick
+        stp := line.new(zT2, sp, zEnd, sp, xloc=xloc.bar_time, color=color.gray, style=line.style_dashed)
+
+// Mise à jour en direct quand la chaîne de FVG s'allonge
+updZone = zDir != 0 and not newZone and zT0 == zT0[1] and (zTop != zTop[1] or zBot != zBot[1]) and not inverted
+if updZone
+    box.set_top(bx, zTop)
+    box.set_bottom(bx, zBot)
+    if showMid
+        line.set_y1(mid, (zTop + zBot) / 2)
+        line.set_y2(mid, (zTop + zBot) / 2)
+    if showStop
+        usp = zDir > 0 ? zBot - syminfo.mintick : zTop + syminfo.mintick
+        line.set_y1(stp, usp)
+        line.set_y2(stp, usp)
+
+// Premier retour (traversée d'au moins 1 tick du bord proche), après la formation et avant la fin de la zone
+tapNow = not tapped and zDir != 0 and time >= zT0 and time < zEnd and (zDir > 0 ? low <= zTop - syminfo.mintick : high >= zBot + syminfo.mintick)
+if tapNow
+    tapped := true
+    if showTap
+        label.new(bar_index, zDir > 0 ? low : high, "TAP", style=zDir > 0 ? label.style_label_up : label.style_label_down, color=color.blue, textcolor=color.white, size=size.tiny)
+
+alertcondition(tapNow, "Retour dans le 1er FVG", "Le prix retourne dans le 1er FVG présenté")
+
+// ── Nouveau FVG 1 min (pour la confirmation de l'ordre 1) : sens, heure d'ouverture de la 1re bougie, heure de clôture de la 3e ──
+confEvent() =>
+    cd = low > high[2] ? 1 : high < low[2] ? -1 : 0
+    [cd, time[2], time_close, cd > 0 ? low : cd < 0 ? low[2] : na, cd > 0 ? high[2] : cd < 0 ? high : na]
+confConfirmed() =>
+    [a1, a2, a3, a4, a5] = confEvent()
+    [a1[1], a2[1], a3[1], a4[1], a5[1]]
+[cfDir, cfC1, cfT0, cfTop, cfBot] = request.security(syminfo.tickerid, "1", confConfirmed(), lookahead=barmerge.lookahead_off)
+newCf = cfDir != 0 and (na(cfT0[1]) or cfT0 != cfT0[1])
+var int oTouchT = na
+var float oLim = na        // niveau de la limite après confirmation
+var float oLimFar = na     // côté lointain du FVG de confirmation (annulation)
+var line  lnLim = na
+
+// ═══ Ordre limite sur le rectangle (bord proche), stop au choix, partiel, stop de suivi sur swings, statistiques ═══
+// Simulé sur les bougies du graphique (le plus fidèle en 1 min). Stop prioritaire dans une même bougie ; sur la bougie de remplissage seul le stop est testé.
+trailK = 3   // un swing est confirmé quand 3 bougies de chaque côté sont moins extrêmes
+swLow  = ta.pivotlow(low, trailK, trailK)
+swHigh = ta.pivothigh(high, trailK, trailK)
+// FVG de même sens formés entre le swing (p) et sa confirmation (p + k) : c3 = bougies p+1 .. p+k, soit les décalages k-1 .. 0
+int cntUp = 0
+int cntDn = 0
+int runUp = 0
+int runDn = 0
+int maxRunUp = 0
+int maxRunDn = 0
+for o = trailK - 1 to 0
+    fUp = low[o] > high[o + 2]
+    fDn = high[o] < low[o + 2]
+    cntUp += fUp ? 1 : 0
+    cntDn += fDn ? 1 : 0
+    runUp := fUp ? runUp + 1 : 0
+    runDn := fDn ? runDn + 1 : 0
+    maxRunUp := math.max(maxRunUp, runUp)
+    maxRunDn := math.max(maxRunDn, runDn)
+swLowOK  = not na(swLow) and (trailMode == "Swing" or (trailMode == "Swing + FVG" and cntUp >= 1) or (trailMode == "Swing + 2 FVG consécutifs" and maxRunUp >= 2))
+swHighOK = not na(swHigh) and (trailMode == "Swing" or (trailMode == "Swing + FVG" and cntDn >= 1) or (trailMode == "Swing + 2 FVG consécutifs" and maxRunDn >= 2))
+
+var int   oState = 0         // 0 aucun, 1 en attente, 2 rempli, 3 terminé / annulé
+var int   oDir = 0
+var float oEntry = na        // niveau de l'ordre (suit le rectangle tant qu'il n'est pas rempli)
+var float oFill = na
+var float oRisk = na
+var float oT1 = na
+var float oStop = na         // stop courant (initial, entrée, puis suivi)
+var float oPnl = 0.0         // R réalisés (avant frais)
+var float oRem = 1.0
+var bool  oPart = false
+var int   oFillBar = na
+var line  lnEnt = na
+var box   bxRisk = na
+var bool  oMoved = false
+var string oWhy = "stop initial"
+var string oExit = ""
+var float oTf = na
+var bool  oBE = false
+var line  lnBE = na
+var int   oFillT = na
+var box   bxRew = na
+var line  lnPart = na
+var float[] swLows = array.new_float()
+var float[] swHighs = array.new_float()
+var float[] swLowsO = array.new_float()     // swings pour le partiel / break-even sur swing opposé (portée réglable)
+var float[] swHighsO = array.new_float()
+// statistiques
+var int   stZones = 0
+var int   stFilled = 0
+var int   stTrades = 0
+var int   stWins = 0
+var float stSum = 0.0
+var float stPos = 0.0
+var float stNeg = 0.0
+var float stLast = na
+var float stPeak = 0.0
+var float stMaxDD = 0.0
+
+tk = syminfo.mintick
+forceT = timestamp(tz, year(time, tz), month(time, tz), dayofmonth(time, tz), ordEndH, ordEndM, 0)
+mOfDay = hour(time, tz) * 60 + minute(time, tz)
+
+// swings du jour (depuis 9h30), confirmés à la clôture de la bougie courante
+if mOfDay == 570
+    array.clear(swLows)
+    array.clear(swHighs)
+oppStart = oppScope == "Depuis 9h30" ? 570 : oppScope == "Depuis 8h00" ? 480 : 1080
+if mOfDay == oppStart
+    array.clear(swLowsO)
+    array.clear(swHighsO)
+if not na(swLow)
+    array.push(swLowsO, swLow)
+if not na(swHigh)
+    array.push(swHighsO, swHigh)
+if not na(swLow) and hour(time[trailK], tz) * 60 + minute(time[trailK], tz) >= 570
+    array.push(swLows, swLow)
+if not na(swHigh) and hour(time[trailK], tz) * 60 + minute(time[trailK], tz) >= 570
+    array.push(swHighs, swHigh)
+
+bool  endNow = false
+float endPx = na
+float endNet = na
+
+if showOrd and newZone
+    oState := 1
+    oDir := zDir
+    oPnl := 0.0
+    oRem := 1.0
+    oPart := false
+    oFillBar := na
+    oEntry := na
+    stZones += 1
+
+// Attente de la confirmation (état 4). Testé AVANT le remplissage : le FVG de confirmation vient de la dernière bougie 1 min clôturée,
+// donc il est connu à l'ouverture de la bougie courante → entrée à cette ouverture (comme dans le backtest), pas une bougie plus tard.
+if showOrd and oState == 4
+    if newCf and cfDir == oDir and cfC1 >= oTouchT
+        oState := ordType1 != "Limite" ? 5 : 7
+        if oState == 7
+            useZoneLv = limLevel == "Bord de la zone"
+            oLim := useZoneLv ? oEntry : limLevel == "Milieu du FVG de confirmation" ? (cfTop + cfBot) / 2 : (oDir > 0 ? cfTop : cfBot)
+            oLimFar := useZoneLv ? na : (oDir > 0 ? cfBot : cfTop)
+            lnLim := line.new(time, oLim, time, oLim, xloc=xloc.bar_time, color=color.purple, width=2)
+        label.new(bar_index, oDir > 0 ? low : high, "confirmation : FVG " + (oDir > 0 ? "▲" : "▼") + (ordType1 != "Limite" ? "" : " → limite au bord"), style=oDir > 0 ? label.style_label_up : label.style_label_down, color=color.purple, textcolor=color.white, size=size.tiny)
+    else if time - oTouchT > confWait * 60000 or time >= zEnd
+        oState := 3
+        label.new(bar_index, close, "pas de confirmation", style=label.style_label_left, color=color.gray, textcolor=color.white, size=size.tiny)
+
+if showOrd and (oState == 1 or oState == 5 or oState == 7) and zDir != 0
+    // remplissage au niveau connu avant cette bougie (bord proche de la zone alors connue) ; état 5 = entrée au marché après confirmation
+    touchNow = oState == 1 and not na(oEntry) and time >= zT0 and time < zEnd and (oDir > 0 ? low <= oEntry - tk : high >= oEntry + tk)
+    touch7 = oState == 7 and time < zEnd and (oDir > 0 ? low <= oLim - tk : high >= oLim + tk)       // limite au bord après confirmation
+    if useConf and touchNow
+        oState := 4
+        oTouchT := time
+        line.set_xy2(lnEnt, time, oEntry)
+        label.new(bar_index, oEntry, "touche : attente d'un FVG", style=oDir > 0 ? label.style_label_up : label.style_label_down, color=color.blue, textcolor=color.white, size=size.tiny)
+    else if touchNow and ordType1 == "Marché"
+        oState := 5
+        line.set_xy2(lnEnt, time, oEntry)
+        label.new(bar_index, oEntry, "touche : entrée au marché à la bougie suivante", style=oDir > 0 ? label.style_label_up : label.style_label_down, color=color.blue, textcolor=color.white, size=size.tiny)
+    else if touchNow or touch7 or oState == 5
+        lvF = oState == 7 ? oLim : oEntry
+        fp = oState == 5 ? open : oDir > 0 ? math.min(lvF, open) : math.max(lvF, open)
+        // stop initial selon le mode
+        float sp = na
+        if stopMode == "Rectangle (FVG)"
+            sp := oDir > 0 ? zBot - tk : zTop + tk
+        else if stopMode == "1re bougie"
+            sp := oDir > 0 ? zE1Lo - tk : zE1Hi + tk
+        else if stopMode == "2e bougie"
+            sp := oDir > 0 ? zE2Lo - tk : zE2Hi + tk
+        else
+            // swing le plus proche de l'entrée, de l'autre côté
+            if oDir > 0 and array.size(swLows) > 0
+                for i = 0 to array.size(swLows) - 1
+                    v = array.get(swLows, i)
+                    if v < fp and (na(sp) or v > sp + tk)
+                        sp := v - tk
+            else if oDir < 0 and array.size(swHighs) > 0
+                for i = 0 to array.size(swHighs) - 1
+                    v = array.get(swHighs, i)
+                    if v > fp and (na(sp) or v < sp - tk)
+                        sp := v + tk
+        rk = math.abs(fp - sp)
+        bad = na(sp) or (oDir > 0 ? fp <= sp : fp >= sp)
+        if bad or rk < 4 * tk
+            oState := 3
+            label.new(bar_index, fp, na(sp) ? "ordre annulé : pas de stop (" + stopMode + ")" : (oDir > 0 ? fp <= sp : fp >= sp) ? "ordre annulé : stop du mauvais côté de l'entrée" : "ordre annulé : risque < 4 ticks", style=label.style_label_left, color=color.gray, textcolor=color.white, size=size.tiny)
+        else
+            oState := 2
+            stFilled += 1
+            oFill := fp
+            oRisk := rk
+            oT1 := fp + oDir * partR * rk
+            oTf := finalR > 0 ? fp + oDir * finalR * rk : na
+            oStop := sp
+            oFillBar := bar_index
+            oMoved := false
+            oWhy := "stop initial"
+            oFillT := time
+            oBE := false
+            bxRisk := box.new(time, math.max(fp, sp), time, math.min(fp, sp), xloc=xloc.bar_time, border_width=0, bgcolor=color.new(color.red, 80))
+            rewLv = na(oTf) ? oT1 : oTf
+            bxRew  := box.new(time, math.max(fp, rewLv), time, math.min(fp, rewLv), xloc=xloc.bar_time, border_width=0, bgcolor=color.new(color.green, 85))
+            lnPart := line.new(time, oT1, time, oT1, xloc=xloc.bar_time, color=color.new(color.green, 0), style=line.style_dashed, width=1)
+            label.new(bar_index, fp, "ordre rempli", style=oDir > 0 ? label.style_label_up : label.style_label_down, color=color.blue, textcolor=color.white, size=size.tiny)
+            // sur la bougie de remplissage, seul le stop est testé
+            if oDir > 0 ? low <= oStop : high >= oStop
+                oPnl := -1.0
+                oExit := "stop initial"
+                endNow := true
+                endPx := oStop
+    else if time >= zEnd and (oState == 1 or oState == 7)
+        if oState == 7
+            label.new(bar_index, close, "limite non remplie", style=label.style_label_left, color=color.gray, textcolor=color.white, size=size.tiny)
+        oState := 3
+    if oState == 1
+        oEntry := oDir > 0 ? zTop : zBot
+        if newZone
+            lnEnt := line.new(zT0, oEntry, time, oEntry, xloc=xloc.bar_time, color=color.blue, width=2)
+        else
+            line.set_xy1(lnEnt, line.get_x1(lnEnt), oEntry)
+            line.set_xy2(lnEnt, time, oEntry)
+
+if showOrd and oState == 7
+    line.set_x2(lnLim, time)
+if showOrd and oState == 7 and not na(oLimFar) and (oDir > 0 ? close < oLimFar : close > oLimFar)
+    oState := 3
+    label.new(bar_index, close, "FVG de confirmation cassé : pas d'entrée", style=label.style_label_left, color=color.gray, textcolor=color.white, size=size.tiny)
+if showOrd and (oState == 4 or oState == 7) and (oDir > 0 ? close < zBot : close > zTop)
+    oState := 3
+    label.new(bar_index, close, "zone cassée : pas d'entrée", style=label.style_label_left, color=color.gray, textcolor=color.white, size=size.tiny)
+
+if showOrd and oState == 2 and bar_index > oFillBar
+    float px = close
+    bool done = false
+    bool beNow = false
+    string beTxt = ""
+    if oBE and not na(lnBE)
+        line.set_x2(lnBE, time)
+    // 1) stop (initial / entrée / suivi) prioritaire
+    if oDir > 0 ? low <= oStop : high >= oStop
+        px := oDir > 0 ? math.min(oStop, open) : math.max(oStop, open)
+        done := true
+        oExit := oWhy
+    // 2) swing opposé le plus proche (au-delà de la distance minimale), pour le partiel et le break-even
+    float oppLv = na
+    if beOpp or partMode != "Niveau en R"
+        if oDir > 0 and array.size(swHighsO) > 0
+            for ii = 0 to array.size(swHighsO) - 1
+                vv = array.get(swHighsO, ii)
+                if vv >= oFill + oppMinR * oRisk and vv > oFill and (na(oppLv) or vv < oppLv)
+                    oppLv := vv
+        else if oDir < 0 and array.size(swLowsO) > 0
+            for ii = 0 to array.size(swLowsO) - 1
+                vv = array.get(swLowsO, ii)
+                if vv <= oFill - oppMinR * oRisk and vv < oFill and (na(oppLv) or vv > oppLv)
+                    oppLv := vv
+    // 3) partiel
+    float partLv = oT1
+    if partMode == "Swing opposé le plus proche"
+        partLv := oppLv
+    else if partMode == "Premier des deux" and not na(oppLv)
+        partLv := oDir > 0 ? math.min(oT1, oppLv) : math.max(oT1, oppLv)
+    if not done and not oPart and not na(partLv) and (oDir > 0 ? high >= partLv : low <= partLv)
+        oPnl += pf * oDir * (partLv - oFill) / oRisk
+        oRem := 1.0 - pf
+        oPart := true
+        if beAfterPart
+            oStop := oDir > 0 ? math.max(oStop, oFill) : math.min(oStop, oFill)
+            oWhy := "break-even"
+        usedSw = partMode != "Niveau en R" and not na(oppLv) and partLv == oppLv
+        label.new(bar_index, partLv, (usedSw ? "partiel sur swing opposé " + str.tostring(partLv, "#.##") + " : +" : "partiel +") + str.tostring(oDir * (partLv - oFill) / oRisk, "#.##") + " R", style=oDir > 0 ? label.style_label_down : label.style_label_up, color=color.green, textcolor=color.white, size=size.tiny)
+        line.set_y1(lnPart, partLv)
+        line.set_y2(lnPart, partLv)
+        if beAfterPart
+            beNow := true
+            beTxt := "BE après partiel"
+    // 4) break-even dès que le prix dépasse le swing opposé (effet à la bougie suivante)
+    if not done and beOpp and not na(oppLv) and (oDir > 0 ? high >= oppLv + tk : low <= oppLv - tk)
+        if oppAction == "Stop à l'entrée (break-even)"
+            if not oBE
+                oStop := oDir > 0 ? math.max(oStop, oFill) : math.min(oStop, oFill)
+                oWhy := "break-even"
+                beNow := true
+                beTxt := "BE : swing opposé " + str.tostring(oppLv, "#.##") + " dépassé"
+                line.new(oFillT, oppLv, time, oppLv, xloc=xloc.bar_time, color=color.gray, style=line.style_dotted)
+        else
+            float lastSw = na
+            if oDir > 0 and array.size(swLowsO) > 0
+                lastSw := array.last(swLowsO) - tk
+            if oDir < 0 and array.size(swHighsO) > 0
+                lastSw := array.last(swHighsO) + tk
+            if not na(lastSw) and (oDir > 0 ? lastSw > oStop and lastSw < close : lastSw < oStop and lastSw > close)
+                if not oMoved
+                    line.new(oFillT, oppLv, time, oppLv, xloc=xloc.bar_time, color=color.gray, style=line.style_dotted)
+                oStop := lastSw
+                oWhy := "dernier swing"
+                oMoved := true
+                label.new(bar_index, lastSw, "SL → dernier swing " + str.tostring(lastSw, "#.##"), style=oDir > 0 ? label.style_label_up : label.style_label_down, color=color.gray, textcolor=color.white, size=size.tiny)
+                if oDir > 0 ? lastSw >= oFill : lastSw <= oFill
+                    if not na(bxRisk)
+                        box.delete(bxRisk)
+                        bxRisk := na
+                else if not na(bxRisk)
+                    if oDir > 0
+                        box.set_bottom(bxRisk, lastSw)
+                    else
+                        box.set_top(bxRisk, lastSw)
+    if beNow and not oBE
+        oBE := true
+        if not na(bxRisk)
+            box.delete(bxRisk)
+            bxRisk := na
+        lnBE := line.new(time, oFill, time, oFill, xloc=xloc.bar_time, color=color.new(color.gray, 20), style=line.style_dashed)
+        label.new(bar_index, oFill, beTxt, style=oDir > 0 ? label.style_label_up : label.style_label_down, color=color.gray, textcolor=color.white, size=size.tiny)
+    // 4b) objectif final : sortie du reste du lot
+    if not done and not na(oTf) and (oDir > 0 ? high >= oTf : low <= oTf)
+        px := oTf
+        done := true
+        oExit := "objectif final"
+    // 5) stop de suivi (effet à la bougie suivante) : dernier swing confirmé après le remplissage
+    if not done and oPart
+        if oDir > 0 and useTrail and swLowOK and bar_index - trailK > oFillBar and swLow - tk > oStop
+            oStop := swLow - tk
+            oWhy := "stop de suivi"
+        if oDir < 0 and useTrail and swHighOK and bar_index - trailK > oFillBar and swHigh + tk < oStop
+            oStop := swHigh + tk
+            oWhy := "stop de suivi"
+    // 4) sortie forcée
+    if not done and time_close > forceT
+        px := close
+        done := true
+        oExit := "sortie forcée"
+    if not na(bxRisk)
+        box.set_right(bxRisk, time)
+    box.set_right(bxRew, time)
+    line.set_x2(lnPart, time)
+    if done
+        oPnl += oRem * oDir * (px - oFill) / oRisk
+        endNow := true
+        endPx := px
+
+if endNow
+    endNet := oPnl - costTicks * tk / oRisk
+    oState := 3
+    stTrades += 1
+    stSum += endNet
+    stLast := endNet
+    if endNet > 0
+        stWins += 1
+        stPos += endNet
+    else
+        stNeg += -endNet
+    stPeak := math.max(stPeak, stSum)
+    stMaxDD := math.max(stMaxDD, stPeak - stSum)
+    if not na(bxRisk)
+        box.set_right(bxRisk, time)
+    box.set_right(bxRew, time)
+    label.new(bar_index, endPx, (endNet >= 0 ? "+" : "") + str.tostring(endNet, "#.##") + " R (" + oExit + ")", style=oDir > 0 ? label.style_label_down : label.style_label_up, color=endNet >= 0 ? color.green : color.red, textcolor=color.white, size=size.normal)
+
+plot(showOrd and oState == 2 and (oPart or oMoved) ? oStop : na, "Stop de suivi", color=color.red, style=plot.style_linebr, linewidth=2)
+
+// ── Tableau de statistiques (sur l'historique chargé du graphique) ──
+tblPos = dashPos == "Haut droite" ? position.top_right : dashPos == "Haut gauche" ? position.top_left : dashPos == "Bas droite" ? position.bottom_right : position.bottom_left
+var table dash = table.new(tblPos, 2, 10, bgcolor=color.new(color.black, 20), border_width=1, border_color=color.new(color.gray, 50), frame_color=color.gray, frame_width=1)
+if showOrd and showDash and barstate.islast
+    wr = stTrades > 0 ? stWins * 100.0 / stTrades : na
+    pfac = stNeg > 0 ? stPos / stNeg : na
+    avg = stTrades > 0 ? stSum / stTrades : na
+    fr = stZones > 0 ? stFilled * 100.0 / stZones : na
+    names = array.from("Zones", "Ordres remplis", "Trades terminés", "Taux de gain", "Total R", "R moyen / trade", "Facteur de profit", "Drawdown max (R)", "Dernier trade (R)")
+    table.cell(dash, 0, 0, "1st FVG — Ordre 1", text_color=color.white, text_halign=text.align_left, bgcolor=color.new(color.blue, 30))
+    table.cell(dash, 1, 0, stopMode, text_color=color.white, bgcolor=color.new(color.blue, 30))
+    for r = 0 to 8
+        table.cell(dash, 0, r + 1, array.get(names, r), text_color=color.silver, text_halign=text.align_left)
+    table.cell(dash, 1, 1, str.tostring(stZones), text_color=color.white)
+    table.cell(dash, 1, 2, str.tostring(stFilled) + (na(fr) ? "" : " (" + str.tostring(fr, "#") + " %)"), text_color=color.white)
+    table.cell(dash, 1, 3, str.tostring(stTrades), text_color=color.white)
+    table.cell(dash, 1, 4, na(wr) ? "-" : str.tostring(wr, "#.#") + " %", text_color=color.white)
+    table.cell(dash, 1, 5, str.tostring(stSum, "#.##"), text_color=stSum >= 0 ? color.lime : color.red)
+    table.cell(dash, 1, 6, na(avg) ? "-" : str.tostring(avg, "#.###"), text_color=na(avg) ? color.white : avg >= 0 ? color.lime : color.red)
+    table.cell(dash, 1, 7, na(pfac) ? "-" : str.tostring(pfac, "#.##"), text_color=color.white)
+    table.cell(dash, 1, 8, str.tostring(stMaxDD, "#.##"), text_color=color.white)
+    table.cell(dash, 1, 9, na(stLast) ? "-" : str.tostring(stLast, "#.##"), text_color=na(stLast) ? color.white : stLast >= 0 ? color.lime : color.red)
+
+// ── Configuration affichée dans les logs Pine (panneau « Logs Pine » de l'éditeur) ──
+if barstate.isfirst
+    log.info("═══ 1st Presented FVG : configuration ═══\n" +
+      "Symbole : " + syminfo.tickerid + " | graphique : " + timeframe.period + " | fuseau : " + tz + "\n" +
+      "RÈGLES — qualification exigée : " + str.tostring(reqQual) + " | bougie de 9h30 au milieu : " + str.tostring(allow930) + " | mode : " + qualMode + " | N : " + str.tostring(qualN) + "\n" +
+      "RÈGLES — zone : " + zoneMode + " | fin de zone : " + str.tostring(endHour, "00") + ":" + str.tostring(endMin, "00") + "\n" +
+      "AFFICHAGE — stop : " + str.tostring(showStop) + " | milieu : " + str.tostring(showMid) + " | TAP : " + str.tostring(showTap) + " | IFVG : " + str.tostring(showIfvg) + "\n" +
+      "ORDRE — affiché : " + str.tostring(showOrd) + " | stop initial : " + stopMode + " | partiel : " + str.tostring(pf * 100, "#") + " % à " + str.tostring(partR, "#.##") + " R\n" +
+      "ORDRE — confirmation par un nouveau FVG : " + str.tostring(useConf) + " | délai : " + str.tostring(confWait) + " min\n" +
+      "ORDRE — portée des swings opposés : " + oppScope + "\n" +
+      "ORDRE — stop à l'entrée après partiel : " + str.tostring(beAfterPart) + "\n" +
+      "ORDRE — objectif final : " + (finalR > 0 ? str.tostring(finalR, "#.##") + " R" : "aucun") + "\n" +
+      "ORDRE — partiel sur : " + partMode + " | si le swing opposé est dépassé : " + oppAction + " | distance min. : " + str.tostring(oppMinR, "#.##") + " R\n" +
+      "ORDRE — stop de suivi actif : " + str.tostring(useTrail) + " | swings retenus : " + trailMode + " (3 bougies de chaque côté)" + " | frais : " + str.tostring(costTicks, "#.##") + " ticks | sortie forcée : " + str.tostring(ordEndH, "00") + ":" + str.tostring(ordEndM, "00") + "\n" +
+      "CHAÎNE — 1re / 2e bougie : " + chainPick + "\n" +
+      "TABLEAU — affiché : " + str.tostring(showDash) + " | position : " + dashPos)

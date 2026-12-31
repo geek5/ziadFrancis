@@ -5,6 +5,7 @@ can be aggregated into a coarser one, never the other way around.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 TIMEFRAMES: dict[str, int] = {
@@ -33,6 +34,13 @@ _ALIASES = {
 # Timeframes that are *calendar* aligned (day / week) use UTC midnight.
 CALENDAR_ALIGNED = {"1D", "1W"}
 
+# Custom timeframes the user may create: any "<n><unit>" (45s, 2m, 3h, 2D ...).
+# They are only usable when the stored data can really build them, which
+# ``can_resample`` checks against the finest available timeframe.
+_CUSTOM = re.compile(r"^(\d+)\s*([smhdw])$", re.IGNORECASE)
+_UNIT_SECONDS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 604800}
+_UNIT_SUFFIX = {"s": "s", "m": "m", "h": "h", "d": "D", "w": "W"}
+
 
 def normalize(tf: str) -> str:
     tf = tf.strip()
@@ -42,11 +50,32 @@ def normalize(tf: str) -> str:
         return _ALIASES[tf.upper()]
     if tf in _ALIASES:
         return _ALIASES[tf]
+    m = _CUSTOM.match(tf)
+    if m:
+        n, unit = int(m.group(1)), m.group(2).lower()
+        if n > 0:
+            return f"{n}{_UNIT_SUFFIX[unit]}"
     raise ValueError(f"unknown timeframe: {tf!r}")
 
 
+def _custom_seconds(tf: str) -> int | None:
+    m = _CUSTOM.match(tf.strip())
+    if not m:
+        return None
+    n, unit = int(m.group(1)), m.group(2).lower()
+    return n * _UNIT_SECONDS[unit] if n > 0 else None
+
+
 def seconds(tf: str) -> int:
-    return TIMEFRAMES[normalize(tf)]
+    name = normalize(tf)
+    if name in TIMEFRAMES:
+        return TIMEFRAMES[name]
+    custom = _custom_seconds(name)
+    if custom is None:
+        raise ValueError(f"unknown timeframe: {tf!r}")
+    if custom > TIMEFRAMES["1W"]:
+        raise ValueError(f"timeframe too long: {tf!r}")
+    return custom
 
 
 def can_resample(source: str, target: str) -> bool:
@@ -66,7 +95,7 @@ class Timeframe:
 
 def parse(tf: str) -> Timeframe:
     name = normalize(tf)
-    return Timeframe(name, TIMEFRAMES[name])
+    return Timeframe(name, seconds(name))
 
 
 def all_timeframes() -> list[str]:

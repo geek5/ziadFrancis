@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import ChartCanvas, { type ChartApi } from '@/components/chart/ChartCanvas';
 import { ParamField } from '@/components/indicators/IndicatorPanel';
-import { DrawToolbar, useDrawingTools, useInstrumentSpec } from '@/components/chart/DrawTools';
+import { ToolsHud, useDrawingTools, useInstrumentSpec } from '@/components/chart/DrawTools';
+import { ChartOptionsBar, useChartOptions } from '@/components/chart/ChartOptions';
+import { useChartTimeframes } from '@/components/chart/useTimeframes';
+import { tfSeconds } from '@/lib/timeframes';
 import Modal from '@/components/ui/Modal';
 import { api, qs } from '@/lib/api';
 import { loadJson, saveJson } from '@/lib/store';
@@ -50,6 +53,9 @@ export default function TradeExplorer({ backtestId, timeframe = '15s', instrumen
   const [candles, setCandles] = useState<Candle[]>([]);
   const [indVisuals, setIndVisuals] = useState<Visual[]>([]);
   const [indColors, setIndColors] = useState<CandleColor[]>([]);
+  // the strategy's own annotations (confirmation candle, entry/SL/TP levels,
+  // session closes, sweeps, bias) saved with the backtest result
+  const [stratVisuals, setStratVisuals] = useState<Visual[]>([]);
   const [descriptors, setDescriptors] = useState<IndicatorDescriptor[]>([]);
   // The indicator selection + parameters survive trade and backtest changes
   // (and reloads): they are kept in localStorage and merged over the defaults.
@@ -67,16 +73,29 @@ export default function TradeExplorer({ backtestId, timeframe = '15s', instrumen
   const [filterOutcome, setFilterOutcome] = useState('');
   const [filterDirection, setFilterDirection] = useState('');
   const [filterSession, setFilterSession] = useState('');
-  // The chart can show the day on a coarser timeframe than the backtest:
-  // Lightweight Charts clamps the bar spacing, so a 15s day (~5 500 bars)
-  // cannot fit on one screen.  1m (1 380 bars) shows the whole session.
-  const chartTimeframes = useMemo(
-    () =>
-      Array.from(new Set([timeframe, '15s', '1m', '5m', '15m', '1h'])).filter(
-        (t) => (TF_SECONDS[t] ?? 0) >= (TF_SECONDS[timeframe] ?? 0),
-      ),
+  // Every reconstructable timeframe is offered as a button on the chart, from
+  // 15s (the raw data) upwards, plus the ones the user created; the backtest's
+  // own timeframe is marked.
+  const standardTfs = useMemo(
+    () => Array.from(new Set([timeframe, '15s', '30s', '1m', '5m', '15m', '1h'])),
     [timeframe],
   );
+  const [baseSeconds, setBaseSeconds] = useState(15);
+  useEffect(() => {
+    let dead = false;
+    fetch(`/api/timeframes?instrument=${instrument}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        const b = (d?.base ?? [])[0] as string | undefined;
+        if (!dead && b) setBaseSeconds(tfSeconds(b) || 15);
+      })
+      .catch(() => undefined);
+    return () => {
+      dead = true;
+    };
+  }, [instrument]);
+  const chartTfs = useChartTimeframes(standardTfs, baseSeconds);
+  const chartTimeframes = chartTfs.list;
   // Default: the chart shows the *execution* timeframe of the backtest, so the
   // candles around a trade are the very candles the engine traded.
   const [chartTf, setChartTf] = useState(timeframe);
@@ -91,6 +110,7 @@ export default function TradeExplorer({ backtestId, timeframe = '15s', instrumen
   // ── drawing tools (shared, persisted per instrument) ────────────────────
   const spec = useInstrumentSpec(instrument);
   const drawTools = useDrawingTools(instrument, spec);
+  const chartOptions = useChartOptions();
 
   const barSeconds = TF_SECONDS[chartTf] ?? 15;
 
@@ -135,6 +155,22 @@ export default function TradeExplorer({ backtestId, timeframe = '15s', instrumen
         .map(([id, s]) => ({ id, params: s.params })),
     [indState],
   );
+
+  // the strategy annotations are loaded once per backtest
+  useEffect(() => {
+    let cancelled = false;
+    setStratVisuals([]);
+    api
+      .get<{ visuals: Visual[] }>(`/api/backtests/${backtestId}/visuals?limit=20000`)
+      .then((r) => {
+        if (cancelled) return;
+        setStratVisuals((r.visuals || []).filter((v) => v.indicatorId === 'strategy'));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [backtestId]);
 
   useEffect(() => {
     if (!trade) {
@@ -238,6 +274,65 @@ export default function TradeExplorer({ backtestId, timeframe = '15s', instrumen
   const tradeVisuals = useMemo<Visual[]>(() => {
     if (!trade) return [];
     const out: Visual[] = [];
+    // the sweep and the CHoCH that produced the entry are facts of the trade:
+    // they are drawn whatever the indicator toggles and whatever the zoom (the
+    // label primitive ignores the dense mode, unlike the indicator labels).
+    const barAt = (t?: number | null) =>
+      t ? candles.find((c) => c.time === t) : undefined;
+    ([
+      { key: 'sweep', time: trade.sweepTime, text: 'SWEEP', color: '#f0b90b' },
+      { key: 'choch', time: trade.chochTime, text: 'CHoCH', color: '#a78bfa' },
+    ] as const).forEach(({ key, time, text, color }) => {
+      if (!time) return;
+      const bar = barAt(time);
+      out.push({
+        id: `trade-${key}-line`,
+        indicatorId: 'trades',
+        type: 'verticalLine',
+        time,
+        startTime: time,
+        availableAt: time,
+        style: { color, lineWidth: 1, lineStyle: 2 },
+      });
+      // a short setup confirms on a bearish CHoCH -> label under the bar, a long
+      // setup on a bullish one -> above it: the text stays inside the price range
+      const short = trade.direction === 'short';
+      const price = bar ? (short ? bar.low : bar.high) : trade.entryPrice;
+      out.push({
+        id: `trade-${key}`,
+        indicatorId: 'trades',
+        type: 'label',
+        startTime: time,
+        endTime: time,
+        availableAt: time,
+        price,
+        text,
+        position: short ? 'below' : 'top',
+        style: { color, backgroundColor: 'rgba(10,13,18,0.9)', fontSize: 9 },
+      });
+    });
+    // the bias locked by the sweep (session liquidity + CHoCH strategy)
+    const bias = trade.meta?.bias as string | undefined;
+    if (bias && trade.sweepTime) {
+      const bar = barAt(trade.sweepTime);
+      const long = trade.direction === 'long';
+      out.push({
+        id: 'trade-bias',
+        indicatorId: 'trades',
+        type: 'label',
+        startTime: trade.sweepTime,
+        endTime: trade.sweepTime,
+        availableAt: trade.sweepTime,
+        price: bar ? (long ? bar.low : bar.high) : trade.entryPrice,
+        text: `bias ${bias}`,
+        position: long ? 'bottom' : 'top',
+        style: {
+          color: long ? '#059669' : '#f23645',
+          backgroundColor: 'rgba(10,13,18,0.9)',
+          fontSize: 9,
+        },
+      });
+    }
     out.push({
       id: 'trade-rr',
       indicatorId: 'trades',
@@ -259,7 +354,7 @@ export default function TradeExplorer({ backtestId, timeframe = '15s', instrumen
       position: trade.direction === 'long' ? 'belowBar' : 'aboveBar',
       shape: trade.direction === 'long' ? 'arrowUp' : 'arrowDown',
       text: trade.direction === 'long' ? 'LONG' : 'SHORT',
-      style: { color: trade.direction === 'long' ? '#3ddc97' : '#f23645' },
+      style: { color: trade.direction === 'long' ? '#059669' : '#f23645' },
     });
     out.push({
       id: 'trade-exit',
@@ -270,7 +365,7 @@ export default function TradeExplorer({ backtestId, timeframe = '15s', instrumen
       position: 'aboveBar',
       shape: 'circle',
       text: trade.exitReason,
-      style: { color: trade.dollars >= 0 ? '#3ddc97' : '#f23645' },
+      style: { color: trade.dollars >= 0 ? '#059669' : '#f23645' },
     });
     if (trade.stopLoss) {
       out.push({
@@ -299,23 +394,38 @@ export default function TradeExplorer({ backtestId, timeframe = '15s', instrumen
       });
     }
     (trade.liquidityLevels || []).forEach((lv, i) => {
+      // the level is consumed by the sweep: the line stops at the trade exit
+      // instead of running to the right edge of the chart forever.
       out.push({
         id: `trade-liq-${i}`,
         indicatorId: 'trades',
         type: 'horizontalLine',
         startTime: lv.sweptAt,
+        endTime: trade.exitTime,
+        availableAt: trade.exitTime,
         price: lv.level,
-        extendRight: true,
+        extendRight: false,
         style: { color: 'rgba(240,185,11,0.9)', lineWidth: 2, lineStyle: 0 },
         label: `${lv.session} ${lv.side}`,
       });
     });
     return out;
-  }, [trade]);
+  }, [trade, candles]);
+
+  // only the annotations of the displayed window are kept
+  const stratInView = useMemo(() => {
+    if (!stratVisuals.length || !candles.length) return [];
+    const t0 = candles[0].time;
+    const t1 = candles[candles.length - 1].time;
+    return stratVisuals.filter((v) => {
+      const t = Number(v.startTime ?? v.availableAt ?? 0);
+      return t >= t0 && t <= t1;
+    });
+  }, [stratVisuals, candles]);
 
   const visuals = useMemo(
-    () => [...drawTools.visuals, ...indVisuals, ...tradeVisuals],
-    [drawTools.visuals, indVisuals, tradeVisuals],
+    () => [...drawTools.visuals, ...indVisuals, ...stratInView, ...tradeVisuals],
+    [drawTools.visuals, indVisuals, stratInView, tradeVisuals],
   );
 
   const go = (delta: number) => {
@@ -344,19 +454,6 @@ export default function TradeExplorer({ backtestId, timeframe = '15s', instrumen
             <select className="input" value={scope} onChange={(e) => setScope(e.target.value as Scope)}>
               <option value="day">Full day</option>
               <option value="around">Around trade</option>
-            </select>
-            <select
-              className="input"
-              value={chartTf}
-              onChange={(e) => setChartTf(e.target.value)}
-              title="Chart timeframe"
-            >
-              {chartTimeframes.map((t) => (
-                <option key={t} value={t}>
-                  chart {t}
-                  {t === timeframe ? ' · exec' : ''}
-                </option>
-              ))}
             </select>
             <select className="input" value={filterOutcome} onChange={(e) => setFilterOutcome(e.target.value)}>
               <option value="">All</option>
@@ -411,7 +508,7 @@ export default function TradeExplorer({ backtestId, timeframe = '15s', instrumen
                       }
                       className="h-3.5 w-3.5 accent-emerald-400"
                     />
-                    <span className={`flex-1 truncate ${st.enabled ? 'text-slate-100' : 'text-muted'}`}>
+                    <span className={`flex-1 truncate ${st.enabled ? 'text-ink' : 'text-muted'}`}>
                       {d.name}
                     </span>
                     {overridden && <span className="chip">modified</span>}
@@ -507,7 +604,7 @@ export default function TradeExplorer({ backtestId, timeframe = '15s', instrumen
                 }`}
               >
                 <span className="font-mono text-muted">{fmtDateTime(t.entryTime)}</span>
-                <span className={t.direction === 'long' ? 'text-bull' : 'text-bear'}>
+                <span className={`badge ${t.direction === 'long' ? 'badge-long' : 'badge-short'}`}>
                   {t.direction === 'long' ? 'L' : 'S'}
                 </span>
                 <span className="font-mono text-muted">{t.session ?? '—'}</span>
@@ -519,8 +616,6 @@ export default function TradeExplorer({ backtestId, timeframe = '15s', instrumen
             ))}
           </div>
           <div className="p-2">
-            <DrawToolbar tools={drawTools} spec={spec} />
-
             <ChartCanvas
               candles={candles}
               visuals={visuals}
@@ -528,11 +623,37 @@ export default function TradeExplorer({ backtestId, timeframe = '15s', instrumen
               barSeconds={barSeconds}
               height={520}
               showCandleColors={indColors.length > 0}
+              showVolume={chartOptions.options.volume}
+              showGrid={chartOptions.options.grid}
+              showLastPrice={chartOptions.options.lastPrice}
+              showWicks={chartOptions.options.wicks}
               onReady={(a) => {
                 chartApi.current = a;
               }}
               onPointClick={drawTools.onPointClick}
               cursor={drawTools.tool ? 'crosshair' : undefined}
+              drawings={drawTools.drawings}
+              selectedDrawingId={drawTools.selected}
+              onSelectDrawing={drawTools.tool ? undefined : drawTools.select}
+              onChangeDrawing={drawTools.update}
+              timeframes={chartTimeframes}
+              timeframe={chartTf}
+              execTimeframe={timeframe}
+              onTimeframeChange={setChartTf}
+              onAddTimeframe={chartTfs.add}
+              customTimeframes={chartTfs.custom}
+              onRemoveTimeframe={chartTfs.remove}
+              baseSeconds={baseSeconds}
+              hud={
+                <>
+                  <ToolsHud tools={drawTools} spec={spec} />
+                  <ChartOptionsBar
+                    options={chartOptions.options}
+                    onChange={chartOptions.setOption}
+                    onReset={chartOptions.reset}
+                  />
+                </>
+              }
             />
             <div className="mt-1 flex items-center gap-2">
               <button className="btn" onClick={() => go(-1)} disabled={index <= 0}>

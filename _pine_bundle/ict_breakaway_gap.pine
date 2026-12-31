@@ -1,0 +1,176 @@
+//@version=6
+indicator("ICT Breakaway Gap", overlay=true, max_boxes_count=500, max_lines_count=500, max_labels_count=500)
+
+// Règles (innercircletrader.net, « ICT Breakaway Gap ») :
+//  1. Un déplacement casse un swing (haut → haussier, bas → baissier) ; le FVG laissé dans cette jambe est un candidat (BISI / SIBI).
+//  2. C'est un Breakaway Gap tant que le prix ne revient pas le combler, parce qu'un « mécanisme de maintien » se trouve entre le gap et le prix :
+//     breaker (le plus fort), IFVG, puis BPR.
+//  3. Entrée : pas sur le gap, mais au retour sur le mécanisme, dans le sens du déplacement ; stop au-delà du mécanisme ; objectif = prochaine liquidité.
+
+// ── Entrées ─────────────────────────────────────────────────────────────────
+pivLen    = input.int(3, "Swing : bougies de chaque côté", minval=1, maxval=20, group="Structure")
+dispMult  = input.float(1.0, "Déplacement : corps de la bougie du milieu ≥ x ATR(14)", minval=0.0, step=0.1, group="Structure")
+maxAfter  = input.int(3, "Le FVG doit se former au plus N bougies après la cassure", minval=0, maxval=20, group="Structure")
+lookFvg   = input.int(30, "Ancienneté max. d'un FVG pour IFVG / BPR (bougies)", minval=5, maxval=300, group="Mécanismes")
+useBrk    = input.bool(true, "Mécanisme : breaker (swing cassé)", group="Mécanismes")
+useIfvg   = input.bool(true, "Mécanisme : IFVG (FVG opposé inversé)", group="Mécanismes")
+useBpr    = input.bool(true, "Mécanisme : BPR (chevauchement de deux FVG opposés)", group="Mécanismes")
+extBars   = input.int(60, "Prolonger les zones de N bougies", minval=5, maxval=500, group="Affichage")
+showFill  = input.bool(true, "Garder les gaps comblés (en gris)", group="Affichage")
+showTrade = input.bool(true, "Afficher l'idée d'entrée (retour sur le mécanisme)", group="Affichage")
+colBull   = input.color(color.new(color.teal, 70), "Breakaway Gap haussier", group="Affichage")
+colBear   = input.color(color.new(color.red, 70), "Breakaway Gap baissier", group="Affichage")
+colCand   = input.color(color.new(color.gray, 80), "Candidat (pas encore de mécanisme)", group="Affichage")
+colMech   = input.color(color.new(color.orange, 80), "Mécanisme de maintien", group="Affichage")
+
+type Zone
+    float top
+    float bot
+    int   bar
+    int   dir        // +1 haussier, -1 baissier
+    string kind      // "GAP", "Breaker", "IFVG", "BPR", "FVG"
+    bool  done = false
+    bool  confirmed = false
+    box   bx = na
+    label lb = na
+
+var array<Zone> gaps  = array.new<Zone>()      // candidats / Breakaway Gaps
+var array<Zone> mechs = array.new<Zone>()      // mécanismes de maintien
+var array<Zone> fvgs  = array.new<Zone>()      // FVG récents (pour IFVG et BPR)
+
+atr = ta.atr(14)
+ph = ta.pivothigh(high, pivLen, pivLen)
+pl = ta.pivotlow(low, pivLen, pivLen)
+var float swH = na
+var int   swHBar = na
+var float swL = na
+var int   swLBar = na
+var int   brkUpBar = na
+var int   brkDnBar = na
+if not na(ph)
+    swH := ph
+    swHBar := bar_index - pivLen
+if not na(pl)
+    swL := pl
+    swLBar := bar_index - pivLen
+
+// ── Cassure de structure par déplacement ───────────────────────────────────
+if not na(swH) and close > swH
+    brkUpBar := bar_index
+    if useBrk
+        // breaker : la zone du swing cassé (corps → mèche du plus haut) devient support
+        sb = bar_index - swHBar
+        bTop = high[sb]
+        bBot = math.max(open[sb], close[sb])
+        bBot := bBot >= bTop ? bTop - syminfo.mintick : bBot
+        array.push(mechs, Zone.new(bTop, bBot, bar_index, 1, "Breaker"))
+    line.new(swHBar, swH, bar_index, swH, color=color.new(color.teal, 40), style=line.style_dashed)
+    swH := na
+if not na(swL) and close < swL
+    brkDnBar := bar_index
+    if useBrk
+        sb = bar_index - swLBar
+        bBot = low[sb]
+        bTop = math.min(open[sb], close[sb])
+        bTop := bTop <= bBot ? bBot + syminfo.mintick : bTop
+        array.push(mechs, Zone.new(bTop, bBot, bar_index, -1, "Breaker"))
+    line.new(swLBar, swL, bar_index, swL, color=color.new(color.red, 40), style=line.style_dashed)
+    swL := na
+
+// ── FVG de la bougie (c3 = bougie courante) ────────────────────────────────
+bullFvg = low > high[2]
+bearFvg = high < low[2]
+disp = math.abs(close[1] - open[1]) >= dispMult * atr[1]
+if bullFvg
+    // BPR : chevauchement avec un FVG baissier récent
+    if useBpr and array.size(fvgs) > 0
+        for i = array.size(fvgs) - 1 to 0
+            f = array.get(fvgs, i)
+            if f.dir < 0 and bar_index - f.bar <= lookFvg and f.bot < low and f.top > high[2]
+                array.push(mechs, Zone.new(math.min(f.top, low), math.max(f.bot, high[2]), bar_index - 1, 1, "BPR"))
+                break
+    array.push(fvgs, Zone.new(low, high[2], bar_index - 1, 1, "FVG"))
+    if disp and not na(brkUpBar) and bar_index - 1 >= brkUpBar - 1 and bar_index - brkUpBar <= maxAfter
+        g = Zone.new(low, high[2], bar_index - 1, 1, "GAP")
+        g.bx := box.new(bar_index - 1, low, bar_index + extBars, high[2], border_width=0, bgcolor=colCand)
+        g.lb := label.new(bar_index - 1, high[2], "BAG ? ▲", style=label.style_label_up, color=color.gray, textcolor=color.white, size=size.tiny)
+        array.push(gaps, g)
+if bearFvg
+    if useBpr and array.size(fvgs) > 0
+        for i = array.size(fvgs) - 1 to 0
+            f = array.get(fvgs, i)
+            if f.dir > 0 and bar_index - f.bar <= lookFvg and f.top > high and f.bot < low[2]
+                array.push(mechs, Zone.new(math.min(f.top, low[2]), math.max(f.bot, high), bar_index - 1, -1, "BPR"))
+                break
+    array.push(fvgs, Zone.new(low[2], high, bar_index - 1, -1, "FVG"))
+    if disp and not na(brkDnBar) and bar_index - 1 >= brkDnBar - 1 and bar_index - brkDnBar <= maxAfter
+        g = Zone.new(low[2], high, bar_index - 1, -1, "GAP")
+        g.bx := box.new(bar_index - 1, low[2], bar_index + extBars, high, border_width=0, bgcolor=colCand)
+        g.lb := label.new(bar_index - 1, low[2], "BAG ? ▼", style=label.style_label_down, color=color.gray, textcolor=color.white, size=size.tiny)
+        array.push(gaps, g)
+
+// ── IFVG : un FVG opposé est inversé (clôture au-delà) et devient support / résistance ──
+if useIfvg and array.size(fvgs) > 0
+    for i = array.size(fvgs) - 1 to 0
+        f = array.get(fvgs, i)
+        if not f.done and bar_index - f.bar <= lookFvg
+            if f.dir < 0 and close > f.top
+                f.done := true
+                array.push(mechs, Zone.new(f.top, f.bot, bar_index, 1, "IFVG"))
+            else if f.dir > 0 and close < f.bot
+                f.done := true
+                array.push(mechs, Zone.new(f.top, f.bot, bar_index, -1, "IFVG"))
+while array.size(fvgs) > 200
+    array.shift(fvgs)
+while array.size(mechs) > 200
+    array.shift(mechs)
+
+// ── Suivi des candidats : comblé ? mécanisme entre le gap et le prix ? retour sur le mécanisme ? ──
+if array.size(gaps) > 0
+    for i = array.size(gaps) - 1 to 0
+        g = array.get(gaps, i)
+        if g.done or bar_index <= g.bar + 1
+            continue
+        // comblé : le prix revient dans le gap
+        if g.dir > 0 ? low <= g.top : high >= g.bot
+            g.done := true
+            if showFill
+                box.set_bgcolor(g.bx, color.new(color.gray, 88))
+                label.set_text(g.lb, g.confirmed ? "BAG comblé" : "FVG comblé")
+                label.set_color(g.lb, color.gray)
+            else
+                box.delete(g.bx)
+                label.delete(g.lb)
+            continue
+        // mécanisme de même sens, formé après le gap, situé entre le gap et le prix (priorité : breaker, IFVG, BPR)
+        Zone best = na
+        int bestRank = 9
+        if array.size(mechs) > 0
+            for j = 0 to array.size(mechs) - 1
+                m = array.get(mechs, j)
+                between = g.dir > 0 ? (m.bot >= g.top and m.top <= close) : (m.top <= g.bot and m.bot >= close)
+                if m.dir == g.dir and m.bar >= g.bar - 3 and between
+                    rk = m.kind == "Breaker" ? 1 : m.kind == "IFVG" ? 2 : 3
+                    if rk < bestRank
+                        best := m
+                        bestRank := rk
+        if not na(best) and not g.confirmed
+            g.confirmed := true
+            box.set_bgcolor(g.bx, g.dir > 0 ? colBull : colBear)
+            label.set_text(g.lb, "Breakaway Gap " + (g.dir > 0 ? "▲" : "▼") + " (" + best.kind + ")")
+            label.set_color(g.lb, g.dir > 0 ? color.teal : color.red)
+            best.bx := box.new(best.bar, best.top, bar_index + extBars, best.bot, border_width=0, bgcolor=colMech)
+            best.lb := label.new(bar_index, g.dir > 0 ? best.top : best.bot, best.kind, style=g.dir > 0 ? label.style_label_down : label.style_label_up, color=color.orange, textcolor=color.white, size=size.tiny)
+            alert("Breakaway Gap " + (g.dir > 0 ? "haussier" : "baissier") + " confirmé par " + best.kind, alert.freq_once_per_bar_close)
+        // idée d'entrée : retour sur le mécanisme qui tient (le gap reste non comblé)
+        if g.confirmed and showTrade and not na(best) and not best.done
+            touch = g.dir > 0 ? (low <= best.top and close >= best.bot) : (high >= best.bot and close <= best.top)
+            if touch
+                best.done := true
+                sl = g.dir > 0 ? best.bot - syminfo.mintick : best.top + syminfo.mintick
+                label.new(bar_index, g.dir > 0 ? low : high, (g.dir > 0 ? "Achat" : "Vente") + " : retour sur " + best.kind + "\nstop " + str.tostring(sl, format.mintick),
+                          style=g.dir > 0 ? label.style_label_up : label.style_label_down, color=g.dir > 0 ? color.teal : color.red, textcolor=color.white, size=size.small)
+                line.new(bar_index, sl, bar_index + 20, sl, color=color.red, style=line.style_dashed)
+                alert("Retour sur le " + best.kind + " d'un Breakaway Gap " + (g.dir > 0 ? "haussier" : "baissier") + " — stop " + str.tostring(sl, format.mintick), alert.freq_once_per_bar_close)
+while array.size(gaps) > 100
+    array.shift(gaps)

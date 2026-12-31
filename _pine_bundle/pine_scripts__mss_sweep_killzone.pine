@@ -1,0 +1,167 @@
+//@version=6
+strategy("MSS après sweep + displacement (killzone NY)", shorttitle = "MSS Killzone", overlay = true,
+     initial_capital = 10000, commission_type = strategy.commission.cash_per_contract, commission_value = 0.65,
+     slippage = 1, pyramiding = 0, process_orders_on_close = false, max_labels_count = 500, max_lines_count = 500)
+// Modèle ICT en 15 minutes : un swing balaie le swing précédent du même côté (prise de liquidité), puis une bougie à
+// fort corps (displacement ≥ 1,5 ATR) clôture au-delà du dernier swing opposé (MSS = changement de structure).
+// Entrée au marché à l'ouverture suivante, stop au-delà du swing opposé, objectif 2R, seulement entre 9h et 12h New York.
+// Recherche pa_edge/structure.py (frais MNQ 3,6 ticks, MES 2 ticks, aller-retour) — objectif 2R :
+//   MNQ 2023-26 : 148 trades, +0,16R / trade, DD 6,8R · NQ CFD 2020-23 : 173 trades, +0,24R · MES 2023-26 : 131 trades, +0,26R
+//   portefeuille MNQ + MES : +58R en 3 ans, DD 7,4R, positif chaque année. Non significatif seul (t ≈ 1,7-2,7) : à tester en démo.
+// Conçu pour un graphique 15 minutes (NQ, MNQ, ES, MES).
+
+// ════════════════════════════════════════════════════════════════
+// PARAMÈTRES
+// ════════════════════════════════════════════════════════════════
+grpS = "Structure"
+k          = input.int(3, "Taille des swings (bougies de chaque côté)", minval = 1, group = grpS, tooltip = "3 = valeur testée. 5 donne un résultat nul")
+needSweep  = input.bool(true, "Exiger un sweep avant le MSS", group = grpS, tooltip = "Le dernier creux (sommet) doit avoir balayé le précédent")
+needDisp   = input.bool(true, "Exiger un displacement", group = grpS)
+dispMult   = input.float(1.5, "Displacement : corps ≥ k × ATR", minval = 0.1, step = 0.1, group = grpS)
+atrLen     = input.int(14, "Période ATR", minval = 1, group = grpS)
+
+grpT = "Filtre horaire"
+useKZ      = input.bool(true, "Seulement dans la killzone", group = grpT)
+kzSess     = input.session("0900-1200", "Killzone (heure de New York)", group = grpT, tooltip = "Signal sur une bougie qui ouvre dans ce créneau")
+allowLong  = input.bool(true, "Longs", group = grpT, inline = "dir")
+allowShort = input.bool(true, "Shorts", group = grpT, inline = "dir")
+
+grpX = "Sortie / taille"
+rr         = input.float(2.0, "Objectif (R)", minval = 0.5, step = 0.5, group = grpX, tooltip = "1R à 3R testés : tous positifs. 2R = référence")
+maxBars    = input.int(48, "Sortie au bout de N bougies", minval = 1, group = grpX, tooltip = "48 bougies de 15 min = 12 h")
+sizeMode   = input.string("Contrats fixes", "Taille", options = ["Contrats fixes", "Risque % du capital"], group = grpX)
+fixedQty   = input.int(1, "Contrats", minval = 1, group = grpX)
+riskPct    = input.float(1.0, "Risque par trade (% du capital)", minval = 0.1, step = 0.1, group = grpX)
+showTable  = input.bool(true, "Tableau de résultats", group = grpX)
+
+// ════════════════════════════════════════════════════════════════
+// STRUCTURE : swings fractals confirmés k bougies plus tard
+// ════════════════════════════════════════════════════════════════
+float ph = ta.pivothigh(high, k, k)
+float pl = ta.pivotlow(low, k, k)
+var float sh = na
+var float shPrev = na
+var bool  shBroken = false
+var float sl = na
+var float slPrev = na
+var bool  slBroken = false
+var int   trend = 0
+
+if not na(ph)
+    shPrev := sh
+    sh := ph
+    shBroken := false
+if not na(pl)
+    slPrev := sl
+    sl := pl
+    slBroken := false
+
+float atr = ta.atr(atrLen)
+bool disp = math.abs(close - open) >= dispMult * atr
+bool longSig = false
+bool shortSig = false
+float sigStop = na
+
+if not na(sh) and not shBroken and close > sh and not na(sl)
+    bool mss = trend != 1
+    bool swept = not na(slPrev) and sl < slPrev
+    longSig := mss and (swept or not needSweep) and (disp or not needDisp)
+    sigStop := sl - syminfo.mintick
+    shBroken := true
+    trend := 1
+else if not na(sl) and not slBroken and close < sl and not na(sh)
+    bool mss = trend != -1
+    bool swept = not na(shPrev) and sh > shPrev
+    shortSig := mss and (swept or not needSweep) and (disp or not needDisp)
+    sigStop := sh + syminfo.mintick
+    slBroken := true
+    trend := -1
+
+bool inKZ = not useKZ or not na(time(timeframe.period, kzSess, "America/New_York"))
+
+// ════════════════════════════════════════════════════════════════
+// RÉSULTATS EN R (avant les ordres : le risque du trade clôturé n'est pas encore écrasé)
+// ════════════════════════════════════════════════════════════════
+var int   nClosed = 0
+var float totR = 0.0
+var int   nWin = 0
+var float peakR = 0.0
+var float maxDD = 0.0
+if strategy.closedtrades > nClosed
+    for i = nClosed to strategy.closedtrades - 1
+        float pr = strategy.closedtrades.profit(i)
+        float rTrade = riskUsd > 0 ? pr / riskUsd : 0.0
+        totR += rTrade
+        nWin += pr > 0 ? 1 : 0
+        peakR := math.max(peakR, totR)
+        maxDD := math.max(maxDD, peakR - totR)
+    nClosed := strategy.closedtrades
+
+// ════════════════════════════════════════════════════════════════
+// ORDRES
+// ════════════════════════════════════════════════════════════════
+var float stopLvl = na
+var int   sigBar = na
+var float riskUsd = na
+
+f_qty(float riskPts) =>
+    sizeMode == "Contrats fixes" ? fixedQty : math.max(1, math.floor(strategy.equity * riskPct / 100 / (riskPts * syminfo.pointvalue)))
+
+if strategy.position_size == 0 and inKZ
+    if longSig and allowLong and close - sigStop >= 4 * syminfo.mintick
+        float r = close - sigStop
+        int q = f_qty(r)
+        stopLvl := sigStop
+        sigBar := bar_index
+        riskUsd := r * syminfo.pointvalue * q
+        strategy.entry("Long", strategy.long, qty = q)
+        strategy.exit("Sortie L", "Long", stop = stopLvl, limit = close + rr * r)
+    else if shortSig and allowShort and sigStop - close >= 4 * syminfo.mintick
+        float r = sigStop - close
+        int q = f_qty(r)
+        stopLvl := sigStop
+        sigBar := bar_index
+        riskUsd := r * syminfo.pointvalue * q
+        strategy.entry("Short", strategy.short, qty = q)
+        strategy.exit("Sortie S", "Short", stop = stopLvl, limit = close - rr * r)
+
+// objectif recalculé sur le prix d'entrée réel une fois la position ouverte
+if strategy.position_size > 0
+    float avg = strategy.position_avg_price
+    strategy.exit("Sortie L", "Long", stop = stopLvl, limit = avg + rr * (avg - stopLvl))
+if strategy.position_size < 0
+    float avg = strategy.position_avg_price
+    strategy.exit("Sortie S", "Short", stop = stopLvl, limit = avg - rr * (stopLvl - avg))
+if strategy.position_size != 0 and not na(sigBar) and bar_index - sigBar >= maxBars
+    strategy.close_all(comment = "Temps")
+
+// ════════════════════════════════════════════════════════════════
+// AFFICHAGE
+// ════════════════════════════════════════════════════════════════
+plotshape(longSig and inKZ and allowLong, "MSS haussier", shape.triangleup, location.belowbar, color.teal, size = size.small, text = "MSS")
+plotshape(shortSig and inKZ and allowShort, "MSS baissier", shape.triangledown, location.abovebar, color.red, size = size.small, text = "MSS")
+plotshape(longSig and not inKZ, "MSS haussier hors killzone", shape.triangleup, location.belowbar, color.new(color.gray, 50), size = size.tiny)
+plotshape(shortSig and not inKZ, "MSS baissier hors killzone", shape.triangledown, location.abovebar, color.new(color.gray, 50), size = size.tiny)
+plot(strategy.position_size != 0 ? stopLvl : na, "Stop", color.red, 1, plot.style_linebr)
+float tpLvl = strategy.position_size > 0 ? strategy.position_avg_price + rr * (strategy.position_avg_price - stopLvl) :
+     strategy.position_size < 0 ? strategy.position_avg_price - rr * (stopLvl - strategy.position_avg_price) : na
+plot(tpLvl, "Objectif", color.teal, 1, plot.style_linebr)
+plot(sh, "Dernier swing haut", color.new(color.orange, 60), 1, plot.style_stepline)
+plot(sl, "Dernier swing bas", color.new(color.blue, 60), 1, plot.style_stepline)
+bgcolor(useKZ and inKZ ? color.new(color.yellow, 93) : na, title = "Killzone")
+
+// ════════════════════════════════════════════════════════════════
+// TABLEAU
+// ════════════════════════════════════════════════════════════════
+var table tb = table.new(position.top_right, 2, 5, bgcolor = color.new(color.black, 20), border_width = 1)
+if showTable and barstate.islast
+    table.cell(tb, 0, 0, "Trades", text_color = color.white, text_size = size.small)
+    table.cell(tb, 1, 0, str.tostring(nClosed), text_color = color.white, text_size = size.small)
+    table.cell(tb, 0, 1, "% gagnants", text_color = color.white, text_size = size.small)
+    table.cell(tb, 1, 1, nClosed > 0 ? str.tostring(nWin * 100.0 / nClosed, "0.0") + " %" : "-", text_color = color.white, text_size = size.small)
+    table.cell(tb, 0, 2, "Total", text_color = color.white, text_size = size.small)
+    table.cell(tb, 1, 2, str.tostring(totR, "+0.0;-0.0") + " R", text_color = totR >= 0 ? color.teal : color.red, text_size = size.small)
+    table.cell(tb, 0, 3, "R moyen / trade", text_color = color.white, text_size = size.small)
+    table.cell(tb, 1, 3, nClosed > 0 ? str.tostring(totR / nClosed, "+0.000;-0.000") : "-", text_color = color.white, text_size = size.small)
+    table.cell(tb, 0, 4, "DD max", text_color = color.white, text_size = size.small)
+    table.cell(tb, 1, 4, str.tostring(maxDD, "0.0") + " R", text_color = color.white, text_size = size.small)

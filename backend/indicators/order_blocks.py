@@ -34,6 +34,8 @@ class OrderBlock:
     invalidated_at: int | None = None
     breaker: bool = False
     origin_price: float = 0.0
+    #: last closed bar time the box is drawn up to (never a future bar)
+    end_time: int | None = None
 
     @property
     def mid(self) -> float:
@@ -43,7 +45,7 @@ class OrderBlock:
 class OrderBlocks(BaseIndicator):
     id = "order_blocks"
     name = "Order Blocks"
-    version = "1.0.0"
+    version = "1.1.0"
     description = "Order Blocks + Breaker Blocks built on structural breaks."
     category = "structure"
     candle_priority = 55
@@ -77,6 +79,7 @@ class OrderBlocks(BaseIndicator):
         self._pivots(bar)
         self._structural_break(bar)
         self._manage(bar)
+        self._extend_open(bar)
 
     def _pivots(self, bar: Bar) -> None:
         i = self.i - self.L
@@ -118,7 +121,8 @@ class OrderBlocks(BaseIndicator):
         if top <= bottom:
             return
         self._seq += 1
-        ob = OrderBlock(self._seq, direction, top, bottom, self.ts[k], available_at=bar.t)
+        ob = OrderBlock(self._seq, direction, top, bottom, self.ts[k], available_at=bar.t,
+                        end_time=bar.t)
         self.blocks.append(ob)
         self.emit("order_block", bar, direction=direction, level=ob.mid, top=top,
                   bottom=bottom, orderBlockId=ob.oid, originTime=ob.start_time)
@@ -132,10 +136,12 @@ class OrderBlocks(BaseIndicator):
                 if ob.direction == "bullish" and bar.l <= ob.top and bar.l >= ob.bottom:
                     ob.status = "mitigated"
                     ob.mitigated_at = bar.t
+                    ob.end_time = bar.t
                     self._draw(ob)
                 elif ob.direction == "bearish" and bar.h >= ob.bottom and bar.h <= ob.top:
                     ob.status = "mitigated"
                     ob.mitigated_at = bar.t
+                    ob.end_time = bar.t
                     self._draw(ob)
             # invalidation: close beyond the far side
             if ob.status != "invalidated":
@@ -144,9 +150,17 @@ class OrderBlocks(BaseIndicator):
                 elif ob.direction == "bearish" and bar.c > ob.top:
                     self._invalidate(ob, bar)
 
+    def _extend_open(self, bar: Bar) -> None:
+        """Grow every still-open box by one closed candle (no chart-edge run-on)."""
+        for ob in self.blocks:
+            if ob.status == "active" and ob.end_time != bar.t:
+                ob.end_time = bar.t
+                self._draw(ob)
+
     def _invalidate(self, ob: OrderBlock, bar: Bar) -> None:
         ob.status = "invalidated"
         ob.invalidated_at = bar.t
+        ob.end_time = bar.t
         self._draw(ob)
         self.emit("order_block_invalidated", bar, direction=ob.direction, level=ob.mid,
                   orderBlockId=ob.oid)
@@ -154,7 +168,7 @@ class OrderBlocks(BaseIndicator):
             self._seq += 1
             br = OrderBlock(self._seq, "bearish" if ob.direction == "bullish" else "bullish",
                             ob.top, ob.bottom, ob.start_time, available_at=bar.t, breaker=True,
-                            origin_price=ob.mid)
+                            origin_price=ob.mid, end_time=bar.t)
             self.blocks.append(br)
             self.emit("breaker_block", bar, direction=br.direction, level=br.mid,
                       top=br.top, bottom=br.bottom, orderBlockId=br.oid)
@@ -168,9 +182,9 @@ class OrderBlocks(BaseIndicator):
         opacity = {"active": 0.14, "mitigated": 0.08, "invalidated": 0.03}[ob.status]
         wid = f"ob:{ob.oid}"
         self.put_visual(self.make_visual(
-            "rectangle", wid, start=ob.start_time, end=None, available_at=ob.available_at,
+            "rectangle", wid, start=ob.start_time, end=ob.end_time, available_at=ob.available_at,
             status=ob.status, top=ob.top, bottom=ob.bottom, direction=ob.direction,
-            extendRight=ob.status != "invalidated",
+            extendRight=False,
             style={"fillColor": rgba(col, opacity), "borderColor": rgba(col, 0.55), "borderWidth": 1},
             label=("Breaker" if ob.breaker else "OB") + (" ↑" if bull else " ↓"),
             breaker=ob.breaker,

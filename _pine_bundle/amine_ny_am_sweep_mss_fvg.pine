@@ -1,0 +1,253 @@
+//@version=6
+// ============================================================================
+// Amine Trades (ICT / SMC) – NY AM : Sweep de liquidité + MSS + retest FVG
+// À utiliser sur NQ1! ou ES1! en 1m ou 5m (exécution), biais lu sur les niveaux 15m/1H.
+// Logique : sweep (PDH/PDL, Asie, Londres) → MSS → FVG → limite sur le FVG
+//           SL au-delà de la mèche du sweep, TP = liquidité opposée (RR mini 1:2)
+//           clôture forcée à la fin de la session NY AM.
+// Hypothèse conservatrice : SL et TP sur la même bougie → SL compté.
+// ============================================================================
+strategy("Amine – NY AM Sweep + MSS + FVG", overlay = true, initial_capital = 100000,
+     default_qty_type = strategy.fixed, default_qty_value = 1, pyramiding = 0,
+     commission_type = strategy.commission.cash_per_contract, commission_value = 1.0, slippage = 1,
+     max_lines_count = 500, max_labels_count = 500)
+
+// ---------------------------------------------------------------- Paramètres
+tz          = "America/New_York"
+sessNY      = input.session("0930-1200", "Session NY AM (heure de New York)")
+sessAsia    = input.session("2000-0000", "Session Asie")
+sessLondon  = input.session("0200-0500", "Session Londres")
+sessRTH     = input.session("0930-1600", "Séance régulière (pour PDH/PDL)")
+minRR       = input.float(2.0, "R:R minimum", minval = 1.0, step = 0.5)
+pivLen      = input.int(2, "Pivot structure (barres de chaque côté)", minval = 1)
+bufTicks    = input.int(2, "Marge du SL (ticks)", minval = 0)
+maxWait     = input.int(12, "Barres max avant annulation de la limite", minval = 1)
+reqPD       = input.bool(true, "Exiger Discount (achat) / Premium (vente) vs 50 %")
+oneTrade    = input.bool(true, "Un seul trade par jour")
+allowLong   = input.bool(true, "Autoriser les achats")
+allowShort  = input.bool(true, "Autoriser les ventes")
+
+// ---------------------------------------------------------------- Sessions
+inNY     = not na(time(timeframe.period, sessNY, tz))
+inAsia   = not na(time(timeframe.period, sessAsia, tz))
+inLon    = not na(time(timeframe.period, sessLondon, tz))
+inRTH    = not na(time(timeframe.period, sessRTH, tz))
+nyStart  = inNY and not inNY[1]
+endMin   = int(str.tonumber(str.substring(sessNY, 5, 7))) * 60 + int(str.tonumber(str.substring(sessNY, 7, 9)))
+barEndMin = hour(time_close, tz) * 60 + minute(time_close, tz)
+lastNYBar = inNY and barEndMin >= endMin           // dernière barre de la session
+
+// ---------------------------------------------------------------- Niveaux de liquidité
+var float asiaH = na
+var float asiaL = na
+var float lonH  = na
+var float lonL  = na
+var float rthH  = na
+var float rthL  = na
+var float pdh   = na
+var float pdl   = na
+var float rngH  = na
+var float rngL  = na          // plage du jour (depuis l'Asie) pour le 50 %
+
+if inAsia and not inAsia[1]
+    asiaH := high
+    asiaL := low
+    rngH := high
+    rngL := low
+else if inAsia
+    asiaH := math.max(asiaH, high)
+    asiaL := math.min(asiaL, low)
+if inLon and not inLon[1]
+    lonH := high
+    lonL := low
+else if inLon
+    lonH := math.max(lonH, high)
+    lonL := math.min(lonL, low)
+if inRTH and not inRTH[1]
+    rthH := high
+    rthL := low
+else if inRTH
+    rthH := math.max(rthH, high)
+    rthL := math.min(rthL, low)
+if not inRTH and inRTH[1]
+    pdh := rthH
+    pdl := rthL                       // plus haut/bas de la séance précédente
+rngH := na(rngH) ? high : math.max(rngH, high)
+rngL := na(rngL) ? low  : math.min(rngL, low)
+eq   = (rngH + rngL) / 2                           // équilibre 50 %
+
+// Liquidité sell-side (sous le prix) et buy-side (au-dessus)
+sslRef = math.max(nz(pdl, -1e10), nz(asiaL, -1e10), nz(lonL, -1e10))   // le plus proche sous le prix
+bslRef = math.min(nz(pdh, 1e10),  nz(asiaH, 1e10),  nz(lonH, 1e10))
+
+// Cible : liquidité la plus proche dans le sens du trade
+f_targetUp(float e) =>
+    float t = na
+    for v in array.from(pdh, asiaH, lonH)
+        if not na(v) and v > e and (na(t) or v < t)
+            t := v
+    t
+f_targetDn(float e) =>
+    float t = na
+    for v in array.from(pdl, asiaL, lonL)
+        if not na(v) and v < e and (na(t) or v > t)
+            t := v
+    t
+
+// ---------------------------------------------------------------- État du setup
+var bool  sslSwept = false
+var bool bslSwept = false
+var float sweepLow = na
+var float sweepHigh = na
+var int   sweepBarL = na
+var int   sweepBarH = na
+var float lastPH = na
+var float lastPL = na
+var bool  mssL = false
+var bool  mssS = false
+var bool  pendL = false
+var bool  pendS = false
+var int   ordBar = na
+var float slL = na
+var float tpL = na
+var float slS = na
+var float tpS = na
+var int   tradesToday = 0
+
+lo60 = ta.lowest(low, 60)
+hi60 = ta.highest(high, 60)
+ph = ta.pivothigh(high, pivLen, pivLen)
+pl = ta.pivotlow(low, pivLen, pivLen)
+tick = syminfo.mintick
+
+if nyStart
+    sslSwept := false
+    bslSwept := false
+    sweepLow := na
+    sweepHigh := na
+    lastPH := na
+    lastPL := na
+    mssL := false
+    mssS := false
+    pendL := false
+    pendS := false
+    tradesToday := 0
+
+flat = strategy.position_size == 0
+canTrade = inNY and (not oneTrade or tradesToday == 0) and flat
+
+// ---------------------------------------------------------------- Achat : sweep sell-side → MSS haussier → FVG
+if canTrade and allowLong and not pendL and not pendS
+    if not mssL and low < sslRef
+        if not sslSwept or low < sweepLow
+            sweepLow := low
+            sweepBarL := bar_index
+            lastPH := na   // nouveau creux : on repart
+        sslSwept := true
+    if sslSwept and not mssL
+        if not na(ph) and bar_index - pivLen > sweepBarL
+            lastPH := ph                                            // dernier sommet de structure après le sweep
+        if not na(lastPH) and close > lastPH
+            mssL := true                                            // MSS : cassure du sommet
+    fvgBull = low > high[2] and close > open
+    if mssL and fvgBull
+        entry = low                                                 // limite en haut du FVG
+        sl    = sweepLow - bufTicks * tick
+        tp    = f_targetUp(entry)
+        risk  = entry - sl
+        okRR  = not na(tp) and risk > 0 and (tp - entry) / risk >= minRR and sl < entry and lo60 > sl   // stop valide et non traversé
+        okPD  = not reqPD or entry < eq                             // zone Discount
+        if okRR and okPD
+            slL := sl
+            tpL := tp
+            pendL := true
+            ordBar := bar_index
+            strategy.entry("Long", strategy.long, limit = entry)
+            strategy.exit("XLong", "Long", stop = sl, limit = tp)
+
+// ---------------------------------------------------------------- Vente : sweep buy-side → MSS baissier → FVG
+if canTrade and allowShort and not pendL and not pendS
+    if not mssS and high > bslRef
+        if not bslSwept or high > sweepHigh
+            sweepHigh := high
+            sweepBarH := bar_index
+            lastPL := na
+        bslSwept := true
+    if bslSwept and not mssS
+        if not na(pl) and bar_index - pivLen > sweepBarH
+            lastPL := pl
+        if not na(lastPL) and close < lastPL
+            mssS := true
+    fvgBear = high < low[2] and close < open
+    if mssS and fvgBear
+        entry = high
+        sl    = sweepHigh + bufTicks * tick
+        tp    = f_targetDn(entry)
+        risk  = sl - entry
+        okRR  = not na(tp) and risk > 0 and (entry - tp) / risk >= minRR and sl > entry and hi60 < sl   // stop valide et non traversé
+        okPD  = not reqPD or entry > eq                             // zone Premium
+        if okRR and okPD
+            slS := sl
+            tpS := tp
+            pendS := true
+            ordBar := bar_index
+            strategy.entry("Short", strategy.short, limit = entry)
+            strategy.exit("XShort", "Short", stop = sl, limit = tp)
+
+// ---------------------------------------------------------------- Suivi des ordres en attente
+if pendL and strategy.position_size > 0
+    pendL := false
+    tradesToday += 1
+if pendS and strategy.position_size < 0
+    pendS := false
+    tradesToday += 1
+
+// Annulation : délai dépassé, cible touchée sans entrée, ou sweep invalidé
+if pendL and flat and bar_index > ordBar and (bar_index - ordBar > maxWait or high >= tpL or low <= slL)
+    strategy.cancel("Long")
+    strategy.cancel("XLong")
+    pendL := false
+    mssL := false
+    sslSwept := false
+    sweepLow := na
+if pendS and flat and bar_index > ordBar and (bar_index - ordBar > maxWait or low <= tpS or high >= slS)
+    strategy.cancel("Short")
+    strategy.cancel("XShort")
+    pendS := false
+    mssS := false
+    bslSwept := false
+    sweepHigh := na
+
+// ---------------------------------------------------------------- Clôture de fin de session NY AM
+if lastNYBar or (not inNY and (strategy.position_size != 0 or pendL or pendS))
+    strategy.cancel_all()
+    strategy.close_all(comment = "Fin NY AM")
+    pendL := false
+    pendS := false
+
+// ---------------------------------------------------------------- Affichage
+bgcolor(inNY ? color.new(color.blue, 94) : na)
+plot(pdh,   "PDH",    color.new(color.red, 30),    style = plot.style_linebr)
+plot(pdl,   "PDL",    color.new(color.green, 30),  style = plot.style_linebr)
+plot(asiaH, "Asie H", color.new(color.orange, 40), style = plot.style_linebr)
+plot(asiaL, "Asie L", color.new(color.orange, 40), style = plot.style_linebr)
+plot(lonH,  "Londres H", color.new(color.purple, 40), style = plot.style_linebr)
+plot(lonL,  "Londres L", color.new(color.purple, 40), style = plot.style_linebr)
+plot(inNY ? eq : na, "50 %", color.gray, style = plot.style_linebr)
+
+// Tableau de métriques : win rate, profit factor, drawdown max, nb de trades
+var table t = table.new(position.top_right, 2, 5, border_width = 1)
+if barstate.islast
+    n   = strategy.closedtrades
+    wr  = n > 0 ? strategy.wintrades * 100.0 / n : 0.0
+    pf  = strategy.grossloss > 0 ? strategy.grossprofit / strategy.grossloss : na
+    table.cell(t, 0, 0, "Trades",        text_color = color.white, bgcolor = color.gray)
+    table.cell(t, 1, 0, str.tostring(n))
+    table.cell(t, 0, 1, "Win rate",      text_color = color.white, bgcolor = color.gray)
+    table.cell(t, 1, 1, str.tostring(wr, "#.0") + " %")
+    table.cell(t, 0, 2, "Profit factor", text_color = color.white, bgcolor = color.gray)
+    table.cell(t, 1, 2, na(pf) ? "-" : str.tostring(pf, "#.00"))
+    table.cell(t, 0, 3, "Drawdown max",  text_color = color.white, bgcolor = color.gray)
+    table.cell(t, 1, 3, str.tostring(strategy.max_drawdown, "#,###") + " $")
+    table.cell(t, 0, 4, "Net",           text_color = color.white, bgcolor = color.gray)
+    table.cell(t, 1, 4, str.tostring(strategy.netprofit, "#,###") + " $")

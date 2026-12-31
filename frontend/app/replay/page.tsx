@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import ChartCanvas from '@/components/chart/ChartCanvas';
-import { DrawToolbar, useDrawingTools, useInstrumentSpec } from '@/components/chart/DrawTools';
+import { ToolsHud, useDrawingTools, useInstrumentSpec } from '@/components/chart/DrawTools';
+import { ChartOptionsBar, useChartOptions } from '@/components/chart/ChartOptions';
+import { useChartTimeframes } from '@/components/chart/useTimeframes';
+import { tfSeconds } from '@/lib/timeframes';
 import { api, qs } from '@/lib/api';
 import { fmtFull, nyDateToTs } from '@/lib/time';
 import type { Candle, CandleColor, IndicatorDescriptor, Visual } from '@/types';
@@ -24,10 +27,6 @@ interface ReplayState {
 }
 
 const SPEEDS = [1, 2, 5, 10, 30, 100];
-const TF_SECONDS: Record<string, number> = {
-  '1s': 1, '5s': 5, '15s': 15, '30s': 30, '1m': 60, '3m': 180, '5m': 300,
-  '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1D': 86400, '1W': 604800,
-};
 
 export default function ReplayPage() {
   const [descriptors, setDescriptors] = useState<IndicatorDescriptor[]>([]);
@@ -118,9 +117,11 @@ export default function ReplayPage() {
     setPlaying(false);
   };
 
-  const barSeconds = TF_SECONDS[timeframe] ?? 15;
+  const barSeconds = tfSeconds(timeframe) || 15;
+  const chartTfs = useChartTimeframes(['15s', '30s', '1m', '5m', '15m', '1h'], 15);
   const spec = useInstrumentSpec(instrument);
   const drawTools = useDrawingTools(instrument, spec);
+  const chartOptions = useChartOptions();
 
   return (
     <div className="grid grid-cols-[320px_1fr] gap-4">
@@ -225,7 +226,6 @@ export default function ReplayPage() {
           </div>
         )}
         <div className="panel overflow-hidden p-2">
-          <DrawToolbar tools={drawTools} spec={spec} />
           <ChartCanvas
             candles={state?.candles ?? []}
             visuals={[...drawTools.visuals, ...(state?.visuals ?? [])]}
@@ -233,8 +233,33 @@ export default function ReplayPage() {
             barSeconds={barSeconds}
             height={620}
             now={state?.now ?? null}
+            showVolume={chartOptions.options.volume}
+            showGrid={chartOptions.options.grid}
+            showLastPrice={chartOptions.options.lastPrice}
+            showWicks={chartOptions.options.wicks}
             onPointClick={drawTools.onPointClick}
             cursor={drawTools.tool ? 'crosshair' : undefined}
+            drawings={drawTools.drawings}
+            selectedDrawingId={drawTools.selected}
+            onSelectDrawing={drawTools.tool ? undefined : drawTools.select}
+            onChangeDrawing={drawTools.update}
+            timeframes={chartTfs.list}
+            timeframe={timeframe}
+            onTimeframeChange={setTimeframe}
+            onAddTimeframe={chartTfs.add}
+            customTimeframes={chartTfs.custom}
+            onRemoveTimeframe={chartTfs.remove}
+            baseSeconds={15}
+            hud={
+              <>
+                <ToolsHud tools={drawTools} spec={spec} />
+                <ChartOptionsBar
+                  options={chartOptions.options}
+                  onChange={chartOptions.setOption}
+                  onReset={chartOptions.reset}
+                />
+              </>
+            }
           />
         </div>
         {state && !state.candles.length && (

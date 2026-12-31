@@ -59,6 +59,9 @@ class BigBelugaSMC(BaseIndicator):
         "structure_limit": {"default": 100, "type": "number", "label": "Last structures drawn", "min": 10, "max": 200, "step": 1},
         "sweeps": {"default": True, "type": "bool", "label": "Structure sweeps (x)"},
         "bubbles": {"default": True, "type": "bool", "label": "Structure bubbles"},
+        "swing_labels": {"default": True, "type": "bool", "label": "Swing labels (HH / LH / HL / LL)"},
+        "swing_last": {"default": 12, "type": "number", "label": "Last swings drawn per side",
+                       "min": 1, "max": 100, "step": 1},
         "color_candles": {"default": False, "type": "bool", "label": "Candle colouring"},
         "bull_color": {"default": "#089981", "type": "color", "label": "Bullish colour"},
         "bear_color": {"default": "#f23645", "type": "color", "label": "Bearish colour"},
@@ -111,6 +114,14 @@ class BigBelugaSMC(BaseIndicator):
         self._ob_seq = 0
         self._fvg_seq = 0
         self._seeded = False
+        # swing labelling state (independent from the structure pivots)
+        self._swing_seq = 0
+        self._last_swing_high: float | None = None
+        self._last_swing_low: float | None = None
+        self._swing_ids: dict[int, deque[str]] = {
+            1: deque(maxlen=max(1, int(self.params["swing_last"]))),
+            -1: deque(maxlen=max(1, int(self.params["swing_last"]))),
+        }
 
     # ── helpers ──────────────────────────────────────────────────────────
     @property
@@ -177,6 +188,7 @@ class BigBelugaSMC(BaseIndicator):
             self.up, self.down = bar.h, bar.l
 
         self._pivot_update(i)
+        self._swing_update(i)
 
         if not self.trend:
             bottom = self.lines[-1][-1].v
@@ -281,6 +293,58 @@ class BigBelugaSMC(BaseIndicator):
             p = self.pivots[d]
             if p is not None and d * (values[i] - values[p]) > 0:
                 self.pivots[d] = None
+
+    # ── swings (HH / LH / HL / LL) ───────────────────────────────────────
+    def _swing_update(self, i: int) -> None:
+        """Label each confirmed swing high/low against the previous one.
+
+        A pivot at ``j = i - length`` is only confirmed on bar ``i`` (the right
+        window must be complete), so its label is published with
+        ``available_at = ts[i]``: no look-ahead.
+        """
+        if not self.params["swing_labels"]:
+            return
+        j = i - self.length
+        if j < self.length:
+            return
+        for d, values in ((1, self.highs), (-1, self.lows)):
+            left = values[j - self.length:j]
+            right = values[j + 1:i + 1]
+            if not left or not right:
+                continue
+            ext = max if d == 1 else min
+            if d * values[j] < d * ext(left) or d * values[j] <= d * ext(right):
+                continue
+            v = values[j]
+            if d == 1:
+                ref = self._last_swing_high
+                label = "LH" if ref is not None and v <= ref else "HH"
+                self._last_swing_high = v
+            else:
+                ref = self._last_swing_low
+                label = "HL" if ref is not None and v >= ref else "LL"
+                self._last_swing_low = v
+            self._draw_swing(d, j, label)
+
+    def _draw_swing(self, d: int, j: int, label: str) -> None:
+        self._swing_seq += 1
+        wid = f"bb:swing:{self._swing_seq}"
+        # HH / HL are bullish, LH / LL bearish
+        col = self._palette(1 if label in ("HH", "HL") else -1)
+        self.put_visual(self.make_visual(
+            "label", wid, start=self.ts[j], end=self.ts[j],
+            available_at=self.ts[self.i], status="complete",
+            price=self.highs[j] if d == 1 else self.lows[j],
+            text=label, position="top" if d == 1 else "below",
+            style={"color": col, "backgroundColor": rgba(col, 0.22),
+                   "borderColor": rgba(col, 0.75), "fontSize": 10, "bold": True},
+            swing=label, side="high" if d == 1 else "low", pivotTime=self.ts[j],
+        ))
+        keep = self._swing_ids[d]
+        # only the most recent swings stay on the chart: drop the older labels
+        if keep.maxlen is not None and len(keep) == keep.maxlen:
+            self.visuals.pop(keep[0], None)
+        keep.append(wid)
 
     # ── ATR ──────────────────────────────────────────────────────────────
     def _update_atr(self, bar: Bar) -> None:

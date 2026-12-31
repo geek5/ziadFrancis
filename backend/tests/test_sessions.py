@@ -179,3 +179,41 @@ def test_sweep_is_recorded_after_the_session_closed():
     sweeps = [e for e in ind.get_events() if e.type == "sweep"]
     assert sweeps and sweeps[0].meta["side"] == "high"
     assert sweeps[0].direction == "bullish"
+
+
+def test_level_line_stops_on_first_contact():
+    """A session level line is cut as soon as price trades at the level.
+
+    A touched-but-not-swept level must stop at the touching bar (it used to keep
+    extending to the right forever); an untouched level keeps extending.
+    """
+    from backend.core.types import Bar
+    from backend.indicators.base import IndicatorContext
+
+    start = int(datetime(2025, 7, 1, 12, 0, tzinfo=timezone.utc).timestamp())  # 08:00 NY
+    ind = TradingSessions(pre_market_enabled=True, or_15_enabled=False, or_30_enabled=False,
+                          ny_am_enabled=False, asia_enabled=False, london_enabled=False)
+    ind.initialize(IndicatorContext("MNQ", "15s"))
+    t = start
+    for _ in range(90 * 4):
+        ind.on_bar(Bar(t, 100.0, 100.25, 99.75, 100.0, 1), ind.ctx)
+        t += 15
+    # the first bar after the window closes the session (inside the range)
+    ind.on_bar(Bar(t, 100.0, 100.1, 99.9, 100.0, 1), ind.ctx)
+    t += 15
+    inst = ind.by_name["pre_market"][0]
+    assert inst.complete
+
+    # bar after the close: touches the high exactly (no sweep), low untouched
+    touch_ts = t
+    ind.on_bar(Bar(t, 100.0, 100.25, 100.0, 100.1, 1), ind.ctx)
+    t += 15
+    ind.on_bar(Bar(t, 100.1, 100.2, 100.0, 100.15, 1), ind.ctx)
+    assert inst.high_touched_at == touch_ts and inst.high_swept_at is None
+    assert inst.low_touched_at is None and inst.low_swept_at is None
+
+    lines = {v["id"]: v for v in ind.get_visuals() if v["type"] == "horizontalLine"}
+    hi = lines[f"session:pre_market:{inst.start_ts}:high"]
+    lo = lines[f"session:pre_market:{inst.start_ts}:low"]
+    assert hi["endTime"] == touch_ts and not hi["extendRight"]
+    assert lo["endTime"] is None and lo["extendRight"]

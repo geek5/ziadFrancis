@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, type ReactNode } from 'react';
 import {
   AreaSeries,
   ColorType,
@@ -20,9 +20,9 @@ export function StatCard({
   label: string;
   value: string;
   tone?: 'neutral' | 'pos' | 'neg';
-  hint?: string;
+  hint?: ReactNode;
 }) {
-  const color = tone === 'pos' ? 'text-bull' : tone === 'neg' ? 'text-bear' : 'text-slate-100';
+  const color = tone === 'pos' ? 'text-bull' : tone === 'neg' ? 'text-bear' : 'text-ink';
   return (
     <div className="rounded-lg border border-line bg-panel2/60 px-3 py-2">
       <div className="text-[10px] uppercase tracking-wider text-muted">{label}</div>
@@ -40,7 +40,8 @@ export function StatGrid({ stats }: { stats: Statistics }) {
         hint={`gross ${fmtMoney(stats.grossNetProfit)} · costs ${fmtMoney(stats.totalCommission)}`} />
       <StatCard label="Gross Profit" value={fmtMoney(stats.grossProfit)} tone="pos" />
       <StatCard label="Gross Loss" value={fmtMoney(stats.grossLoss)} tone="neg" />
-      <StatCard label="Win Rate" value={fmtPct(stats.winRate)} hint={`${stats.wins}W / ${stats.losses}L`} />
+      <StatCard label="Win Rate" value={fmtPct(stats.winRate)}
+        hint={<><span className="badge badge-win">{stats.wins}W</span> <span className="badge badge-loss">{stats.losses}L</span></>} />
       <StatCard label="Profit Factor" value={stats.profitFactor === null ? '∞' : fmtNumber(stats.profitFactor)} />
       <StatCard label="Expectancy" value={fmtMoney(stats.expectancy)} tone={stats.expectancy >= 0 ? 'pos' : 'neg'} />
       <StatCard label="Avg Win" value={fmtMoney(stats.avgWin)} tone="pos" />
@@ -66,14 +67,14 @@ export function EquityChart({ equity, drawdown, height = 240 }: {
   useEffect(() => {
     if (!ref.current) return;
     const chart = createChart(ref.current, {
-      layout: { background: { type: ColorType.Solid, color: '#11151d' }, textColor: '#7c8798', fontSize: 10 },
-      grid: { vertLines: { color: '#161b25' }, horzLines: { color: '#161b25' } },
-      rightPriceScale: { borderColor: '#1f2733' },
-      timeScale: { borderColor: '#1f2733', timeVisible: true },
+      layout: { background: { type: ColorType.Solid, color: '#ffffff' }, textColor: '#64748b', fontSize: 10 },
+      grid: { vertLines: { color: '#eef2f7' }, horzLines: { color: '#eef2f7' } },
+      rightPriceScale: { borderColor: '#e2e8f0' },
+      timeScale: { borderColor: '#e2e8f0', timeVisible: true },
       autoSize: true,
     });
     const area = chart.addSeries(AreaSeries, {
-      lineColor: '#3ddc97',
+      lineColor: '#059669',
       topColor: 'rgba(61,220,151,0.25)',
       bottomColor: 'rgba(61,220,151,0.02)',
       lineWidth: 2,

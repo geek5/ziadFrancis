@@ -1,0 +1,965 @@
+//@version=6
+indicator("FVG HTF → FVG LTF — Simulateur RR", shorttitle = "HTF FVG Sim", overlay = true, max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
+
+// ════════════════════════════════════════════════════════════════
+// INPUTS — SESSIONS
+// ════════════════════════════════════════════════════════════════
+grpS = "Sessions (affichage + niveaux de liquidité pour le TP)"
+tz = input.string("America/New_York", "Fuseau horaire", group = grpS)
+
+s1On = input.bool(true, "", inline = "s1", group = grpS)
+s1C  = input.color(color.new(#7b86b0, 85), "", inline = "s1", group = grpS)
+s1N  = input.string("ASIA", "", inline = "s1", group = grpS)
+s1S  = input.session("2000-0000", "", inline = "s1", group = grpS)
+
+s2On = input.bool(true, "", inline = "s2", group = grpS)
+s2C  = input.color(color.new(#b07b86, 85), "", inline = "s2", group = grpS)
+s2N  = input.string("LNDN", "", inline = "s2", group = grpS)
+s2S  = input.session("0200-0500", "", inline = "s2", group = grpS)
+
+s3On = input.bool(true, "", inline = "s3", group = grpS)
+s3C  = input.color(color.new(#7b9a8a, 85), "", inline = "s3", group = grpS)
+s3N  = input.string("NYAM", "", inline = "s3", group = grpS)
+s3S  = input.session("0930-1030", "", inline = "s3", group = grpS)
+
+s4On = input.bool(true, "", inline = "s4", group = grpS)
+s4C  = input.color(color.new(#b09a7b, 85), "", inline = "s4", group = grpS)
+s4N  = input.string("NYL", "", inline = "s4", group = grpS)
+s4S  = input.session("1200-1300", "", inline = "s4", group = grpS)
+
+s5On = input.bool(true, "", inline = "s5", group = grpS)
+s5C  = input.color(color.new(#9a7bb0, 85), "", inline = "s5", group = grpS)
+s5N  = input.string("NYPM", "", inline = "s5", group = grpS)
+s5S  = input.session("1330-1600", "", inline = "s5", group = grpS)
+
+tradeSess = input.session("2000-1600", "Fenêtre de trading", group = grpS, tooltip = "Touches de FVG HTF et ordres pris uniquement dans cette fenêtre (peut traverser minuit)")
+
+// ════════════════════════════════════════════════════════════════
+// INPUTS — ENTRÉE / RISQUE / AFFICHAGE
+// ════════════════════════════════════════════════════════════════
+grpH = "FVG HTF (zone à toucher)"
+h1On = input.bool(true, "", inline = "h1", group = grpH)
+h1Tf = input.timeframe("15", "Unité de temps", inline = "h1", group = grpH)
+h2On = input.bool(true, "", inline = "h2", group = grpH)
+h2Tf = input.timeframe("60", "Unité de temps", inline = "h2", group = grpH)
+h3On = input.bool(true, "", inline = "h3", group = grpH)
+h3Tf = input.timeframe("240", "Unité de temps", inline = "h3", group = grpH)
+h4On = input.bool(false, "", inline = "h4", group = grpH)
+h4Tf = input.timeframe("D", "Unité de temps", inline = "h4", group = grpH)
+htfTouch   = input.string("Mèche", "Touch du FVG HTF", options = ["Mèche", "50% (CE)", "Clôture dans le FVG"], group = grpH)
+htfMitig   = input.string("Mèche", "Mitigation du FVG HTF", options = ["Mèche", "Clôture"], group = grpH, tooltip = "Le FVG HTF reste actif (et touchable) jusqu'à ce que le prix le traverse entièrement : mèche ou clôture au-delà du bord opposé")
+htfMinTicks = input.int(0, "Taille min. FVG HTF (ticks)", minval = 0, group = grpH)
+htfMaxActive = input.int(150, "Nombre max. de FVG HTF suivis", minval = 10, maxval = 400, group = grpH, tooltip = "Au-delà, le plus ancien FVG non mitigé est abandonné")
+htfMaxAge  = input.int(0, "Âge max. du FVG HTF (bougies du graphique, 0 = illimité)", minval = 0, group = grpH)
+ltfInside  = input.bool(false, "Le FVG/VI LTF doit chevaucher le FVG HTF touché", group = grpH)
+showHtf    = input.bool(true, "Afficher les FVG HTF actifs (prolongés jusqu'à mitigation)", group = grpH)
+showHtfDone = input.bool(true, "Afficher aussi les FVG HTF mitigés", group = grpH)
+colHtfBull = input.color(color.new(color.teal, 90), "Couleur FVG HTF haussier", group = grpH)
+colHtfBear = input.color(color.new(color.red, 90), "Couleur FVG HTF baissier", group = grpH)
+
+grpE = "Entrée / Risque"
+orderType     = input.string("Limite", "Type d'ordre", options = ["Limite", "Marché"], group = grpE, tooltip = "Limite = ordre dans la zone FVG/VI. Marché = entrée à la clôture de la bougie qui confirme le FVG/VI")
+zoneType      = input.string("FVG + VI", "Zone d'entrée", options = ["FVG + VI", "FVG seulement", "VI seulement"], group = grpE, tooltip = "VI = volume imbalance : gap entre les corps de 2 bougies dont les mèches se chevauchent")
+entryMode     = input.string("Début FVG", "Prix de l'ordre limite", options = ["Début FVG", "50% FVG", "Fin FVG"], group = grpE, tooltip = "Début = premier bord touché par le retracement, Fin = bord opposé")
+rr            = input.float(4.0, "Risk : Reward (RR fixe)", minval = 0.5, step = 0.5, group = grpE)
+slCandle      = input.string("1ère bougie", "Placement du SL", options = ["1ère bougie", "2ème bougie", "Swing"], group = grpE, tooltip = "1ère / 2ème bougie = mèche de cette bougie du FVG/VI. Swing = plus bas (long) / plus haut (short) atteint depuis le touch du FVG HTF")
+slBufTicks    = input.int(0, "Buffer SL (ticks)", minval = 0, group = grpE, tooltip = "Ajouté au-delà de la mèche choisie")
+minFvgTicks   = input.int(0, "Taille min. FVG (ticks)", minval = 0, group = grpE)
+expiryBars    = input.int(0, "Expiration de l'ordre (bougies, 0 = jamais)", minval = 0, group = grpE)
+maxTrades     = input.int(2, "Trades max par jour", minval = 1, group = grpE)
+closeEOS      = input.bool(true, "Clôturer la position en fin de fenêtre", group = grpE)
+flatBeforeClose = input.bool(true, "Tout clôturer X min avant la clôture du marché", group = grpE, tooltip = "Ferme la position, annule l'ordre en attente et bloque les nouvelles entrées pendant les X dernières minutes")
+flatMinutes   = input.int(30, "Minutes avant la clôture", minval = 1, group = grpE)
+mktCloseH     = input.int(17, "Clôture du marché — heure", minval = 0, maxval = 23, inline = "mkc", group = grpE, tooltip = "Dans le fuseau horaire choisi (CME : 17:00 New York)")
+mktCloseM     = input.int(0, "min", minval = 0, maxval = 59, inline = "mkc", group = grpE)
+fvgAfterSweep = input.bool(true, "La 1ère bougie du FVG/VI LTF doit être ≥ bougie du touch", group = grpE)
+maxSwingBars  = input.int(3, "Distance max. FVG/VI ↔ swing (bougies, 0 = illimité)", minval = 0, group = grpE, tooltip = "Le swing = plus bas (long) / plus haut (short) atteint depuis le touch du FVG HTF. La 1ère bougie du FVG/VI LTF doit être à moins de N bougies de ce swing")
+oneOrderPerSweep = input.bool(true, "1 seul ordre par touch", group = grpE, tooltip = "Après un ordre, on attend un nouveau touch de FVG HTF")
+cancelTpMissed = input.bool(false, "Annuler si le TP est atteint avant l'entrée", group = grpE)
+
+grpT = "Take Profit / Partiels"
+tpMode        = input.string("RR fixe", "Mode TP", options = ["RR fixe", "Liquidité opposée"], group = grpT, tooltip = "Liquidité opposée = high/low de session (et PDH/PDL) non sweepé le plus proche dans le sens du trade")
+usePdhl       = input.bool(true, "Inclure PDH / PDL comme liquidité", group = grpT)
+tpOffsetTicks = input.int(0, "Viser avant la liquidité (ticks)", minval = 0, group = grpT, tooltip = "Le TP est placé N ticks avant le niveau pour être sûr d'être servi")
+minRR         = input.float(2.0, "RR minimum (sinon pas de trade)", minval = 0, step = 0.5, group = grpT)
+maxRR         = input.float(0.0, "RR maximum (0 = aucun plafond)", minval = 0, step = 0.5, group = grpT)
+fallbackRR    = input.bool(true, "Pas de liquidité trouvée → RR fixe", group = grpT)
+useMid        = input.bool(false, "Inclure le mid (50%) des sessions comme liquidité", group = grpT, tooltip = "Mid non encore touché depuis la fin de la session")
+retarget      = input.bool(false, "Re-cibler sur la session qui clôture pendant le trade", group = grpT, tooltip = "Si une session se termine pendant que le trade est ouvert, le TP passe sur son high (long) / low (short), si le RR ≥ RR minimum")
+usePartial    = input.bool(false, "Prendre un partiel", group = grpT)
+partialMode   = input.string("R fixe", "Partiel sur", options = ["R fixe", "1ère liquidité"], group = grpT, tooltip = "1ère liquidité : partiel sur la liquidité la plus proche, TP final sur la suivante (mode Liquidité opposée)")
+partialRR     = input.float(2.0, "Partiel à (R)", minval = 0.5, step = 0.5, group = grpT)
+partialPct    = input.int(50, "Taille du partiel (%)", minval = 1, maxval = 99, group = grpT)
+beAfterTp1    = input.bool(true, "SL au break-even après le partiel", group = grpT)
+usePartial2   = input.bool(false, "Prendre un 2ème partiel (TP2)", group = grpT)
+partial2Mode  = input.string("% du chemin vers TP final", "TP2 sur", options = ["% du chemin vers TP final", "R fixe"], group = grpT)
+partial2Path  = input.int(50, "TP2 à (% du chemin entrée → TP final)", minval = 1, maxval = 99, group = grpT)
+partial2RR    = input.float(3.0, "TP2 à (R)", minval = 0.5, step = 0.5, group = grpT)
+partial2Pct   = input.int(50, "Taille du TP2 (% de la position restante)", minval = 1, maxval = 99, group = grpT, tooltip = "Ex : TP1 50 % puis TP2 50 % du reste = 25 % de la position initiale ; les 25 % restants vont au TP final")
+slToTp1AfterTp2 = input.bool(false, "SL au TP1 après le TP2", group = grpT)
+
+grpV = "Affichage"
+showBoxes     = input.bool(true, "Afficher les boîtes de session", group = grpV)
+showLevels    = input.bool(true, "Afficher les high/low de session", group = grpV)
+showFvg       = input.bool(true, "Afficher le FVG / VI utilisé", group = grpV)
+showSlMark    = input.bool(true, "Repère « SL » sur la bougie utilisée", group = grpV)
+showCancelled = input.bool(true, "Garder les ordres annulés", group = grpV)
+showTable     = input.bool(true, "Afficher les statistiques", group = grpV)
+colTP  = input.color(color.new(color.teal, 80), "Zone TP", group = grpV)
+colSL  = input.color(color.new(color.red, 80), "Zone SL", group = grpV)
+colFvg = input.color(color.new(color.orange, 80), "FVG", group = grpV)
+
+grpSt = "Statistiques / Export"
+statsPos   = input.string("Haut droite", "Position du tableau", options = ["Haut droite", "Haut gauche", "Bas droite", "Bas gauche"], group = grpSt)
+annualDays = input.int(252, "Jours / an (Sharpe annualisé)", minval = 1, group = grpSt)
+showConfig = input.bool(true, "Afficher la config dans le dashboard", group = grpSt)
+tblSizeIn  = input.string("Petit", "Taille du texte du tableau", options = ["Minuscule", "Petit", "Normal"], group = grpSt)
+exportLog  = input.bool(true, "Exporter config + stats dans les Pine Logs", group = grpSt, tooltip = "Pine Editor → ⋯ → Pine Logs : le rapport est imprimé une fois, prêt à copier")
+exportFmt  = input.string("Texte", "Format de l'export", options = ["Texte", "JSON"], group = grpSt)
+exportAlert = input.bool(false, "Envoyer l'export par alerte (webhook)", group = grpSt, tooltip = "Créer une alerte « Any alert() function call » : le rapport JSON/texte est envoyé à la clôture de la bougie suivante")
+
+// ════════════════════════════════════════════════════════════════
+// TYPE SESSION
+// ════════════════════════════════════════════════════════════════
+type Sess
+    bool   enabled
+    string name
+    string sess
+    color  col
+    bool   wasIn  = false
+    bool   done   = false   // session terminée → niveaux actifs
+    float  h      = na
+    float  l      = na
+    int    startBar = na
+    bool   sweptH = false
+    bool   sweptL = false
+    bool   midTaken = false
+    box    bx     = na
+    line   hl     = na
+    line   ll     = na
+
+var array<Sess> sessions = array.from(
+     Sess.new(s1On, s1N, s1S, s1C),
+     Sess.new(s2On, s2N, s2S, s2C),
+     Sess.new(s3On, s3N, s3S, s3C),
+     Sess.new(s4On, s4N, s4S, s4C),
+     Sess.new(s5On, s5N, s5S, s5C))
+
+// ════════════════════════════════════════════════════════════════
+// ÉTAT
+// ════════════════════════════════════════════════════════════════
+bool inTrade = not na(time(timeframe.period, tradeSess, tz))
+
+// Fenêtre de sortie avant la clôture du marché (gère le passage de minuit)
+int  barMin   = hour(time, tz) * 60 + minute(time, tz)
+int  closeMin = mktCloseH * 60 + mktCloseM
+int  minsToClose = (closeMin - barMin + 1440) % 1440
+bool inFlat   = flatBeforeClose and minsToClose > 0 and minsToClose <= flatMinutes
+
+// Nouveau jour de trading = début de la 1ère session (ASIA), sinon changement de date
+bool firstIn  = not na(time(timeframe.period, s1S, tz))
+int  dayNum   = dayofmonth(time, tz)
+bool newDay   = s1On ? firstIn and not firstIn[1] : dayNum != dayNum[1]
+
+var int   bias = 0             // 1 = cherche long (FVG HTF haussier touché), -1 = cherche short (FVG HTF baissier touché)
+var int   sweepBar = na
+var float swingPrice = na
+var int   swingBar = na
+var int   tradesCount = 0
+
+// PDH / PDL
+var float dayH = na
+var float dayL = na
+var float pdh = na
+var float pdl = na
+var bool  pdhTaken = false
+var bool  pdlTaken = false
+
+// Ordre / position
+var int   orderState = 0       // 0 = rien, 1 = ordre limite en attente, 2 = position ouverte
+var int   oDir = 0
+var float oEntry = na
+var float oSL = na
+var float oTP = na
+var float oTP1 = na            // partiel (na = pas de partiel)
+var bool  tp1Hit = false
+var float oTP2 = na            // 2ème partiel (na = pas de TP2)
+var bool  tp2Hit = false
+var line  tp2Line = na
+var float oRisk = na
+var float oSL0 = na            // SL initial (avant BE)
+var string oKind = ""
+var string oSweep = ""
+var int   oTime = na
+var int   fillTime = na
+var string sweepName = ""
+var float  tzTop = na           // zone du FVG HTF touché
+var float  tzBot = na
+var int   tradeNo = 0
+var array<string> tradeLog = array.new<string>()
+var line  tp1Line = na
+var int   oBar = na
+var int   fillBar = na
+var box   tpBox = na
+var box   slBox = na
+var box   fvgBox = na
+var line  entryLine = na
+
+// Stats
+var int   nWins = 0
+var int   nLosses = 0
+var int   nOther = 0
+var int   nCancel = 0
+var float totalR = 0.0
+var array<float> tradeRs = array.new<float>()
+var array<float> dailyRs = array.new<float>()   // R par jour (jours avec au moins 1 trade)
+var float dayR = 0.0
+var int   dayTrades = 0
+var float grossWin = 0.0
+var float grossLoss = 0.0
+var float peakR = 0.0
+var float maxDD = 0.0
+var int   lossStreak = 0
+var int   maxLossStreak = 0
+var int   winStreak = 0
+var int   maxWinStreak = 0
+
+bool   doCancel = false
+string cancelWhy = ""
+bool   doClose = false
+float  closeR = na
+string closeTxt = ""
+
+if newDay
+    // Clôture statistique de la journée précédente
+    if dayTrades > 0
+        dailyRs.push(dayR)
+    dayR := 0.0
+    dayTrades := 0
+    pdh := dayH
+    pdl := dayL
+    pdhTaken := false
+    pdlTaken := false
+    dayH := high
+    dayL := low
+    bias := 0
+    sweepBar := na
+    tradesCount := 0
+    if orderState == 1
+        doCancel := true
+        cancelWhy := "Nouveau jour"
+
+// ════════════════════════════════════════════════════════════════
+// GESTION DE L'ORDRE EN COURS
+// ════════════════════════════════════════════════════════════════
+float pPct = partialPct / 100.0
+float tp1R = na(oTP1) ? 0.0 : math.abs(oTP1 - oEntry) / oRisk
+float tp2R = na(oTP2) ? 0.0 : math.abs(oTP2 - oEntry) / oRisk
+
+// R final en tenant compte d'un éventuel partiel déjà encaissé
+f_totalR(float exitPrice) =>
+    float exitR = (exitPrice - oEntry) * oDir / oRisk
+    // Poids réalisés : TP1 = % de la position, TP2 = % de ce qui reste après TP1
+    float w1 = tp1Hit ? pPct : 0.0
+    float w2 = tp2Hit ? (1 - w1) * partial2Pct / 100.0 : 0.0
+    w1 * tp1R + w2 * tp2R + (1 - w1 - w2) * exitR
+
+// Ligne de journal d'un trade (texte ou JSON selon le format d'export)
+f_px(float v) =>
+    na(v) ? (exportFmt == "JSON" ? "null" : "—") : str.tostring(v, format.mintick)
+
+f_tradeRec(string outcome, float r) =>
+    string dir = oDir == 1 ? "LONG" : "SHORT"
+    string tFill = na(fillTime) or orderState != 2 ? "" : str.format_time(fillTime, "yyyy-MM-dd HH:mm", tz)
+    string tOrd = str.format_time(oTime, "yyyy-MM-dd HH:mm", tz)
+    string tExit = str.format_time(time, "yyyy-MM-dd HH:mm", tz)
+    float tpRR = math.abs(oTP - oEntry) / oRisk
+    if exportFmt == "JSON"
+        "{\"n\":" + str.tostring(tradeNo) + ",\"dir\":\"" + dir + "\",\"zone\":\"" + oKind + "\",\"origine\":\"" + oSweep + "\",\"ordre\":\"" + tOrd + "\",\"execution\":\"" + tFill + "\",\"sortie\":\"" + tExit + "\",\"entree\":" + f_px(oEntry) + ",\"sl\":" + f_px(oSL0) + ",\"tp\":" + f_px(oTP) + ",\"tp_rr\":" + str.tostring(tpRR, "0.00") + ",\"tp1\":" + f_px(oTP1) + ",\"tp1_touche\":" + (tp1Hit ? "true" : "false") + ",\"tp2\":" + f_px(oTP2) + ",\"tp2_touche\":" + (tp2Hit ? "true" : "false") + ",\"resultat\":\"" + outcome + "\",\"r\":" + (na(r) ? "null" : str.tostring(r, "0.00")) + "}"
+    else
+        "#" + str.tostring(tradeNo) + " | " + dir + " " + oKind + " | " + oSweep + " | ordre " + tOrd + (tFill != "" ? " | exéc. " + tFill : "") + " | E " + f_px(oEntry) + "  SL " + f_px(oSL0) + "  TP " + f_px(oTP) + " (" + str.tostring(tpRR, "0.0") + "R)" + (na(oTP1) ? "" : "  TP1 " + f_px(oTP1) + (tp1Hit ? " ✓" : "")) + (na(oTP2) ? "" : "  TP2 " + f_px(oTP2) + (tp2Hit ? " ✓" : "")) + " | sortie " + tExit + " | " + outcome + (na(r) ? "" : " " + str.tostring(r, "+0.00;-0.00") + "R")
+
+if orderState == 1 and bar_index > oBar and not doCancel
+    bool filled = oDir == 1 ? low <= oEntry : high >= oEntry
+    bool tpMissed = oDir == 1 ? high >= oTP : low <= oTP
+    if inFlat
+        doCancel := true
+        cancelWhy := "Avant clôture marché"
+    else if not inTrade
+        doCancel := true
+        cancelWhy := "Fin de fenêtre"
+    else if filled
+        orderState := 2
+        fillBar := bar_index
+        fillTime := time
+        tradesCount += 1
+        box.set_bgcolor(tpBox, color.new(colTP, math.max(color.t(colTP) - 15, 0)))
+        box.set_bgcolor(slBox, color.new(colSL, math.max(color.t(colSL) - 15, 0)))
+        alert("HTF FVG : ordre " + (oDir == 1 ? "LONG" : "SHORT") + " exécuté @ " + str.tostring(oEntry, format.mintick), alert.freq_once_per_bar)
+        // SL touché sur la bougie d'exécution (hypothèse conservatrice)
+        if oDir == 1 ? low <= oSL : high >= oSL
+            doClose := true
+            closeR := -1.0
+            closeTxt := "SL  -1R"
+    else if cancelTpMissed and tpMissed
+        doCancel := true
+        cancelWhy := "TP atteint sans entrée"
+    else if expiryBars > 0 and bar_index - oBar >= expiryBars
+        doCancel := true
+        cancelWhy := "Expiré"
+else if orderState == 2 and bar_index > fillBar
+    bool hitSL  = oDir == 1 ? low <= oSL : high >= oSL
+    bool hitTP  = oDir == 1 ? high >= oTP : low <= oTP
+    bool hitTP1 = not tp1Hit and not na(oTP1) and (oDir == 1 ? high >= oTP1 : low <= oTP1)
+    bool hitTP2 = not tp2Hit and not na(oTP2) and (oDir == 1 ? high >= oTP2 : low <= oTP2)
+    if hitSL
+        // SL prioritaire si SL et TP sur la même bougie (hypothèse conservatrice)
+        doClose := true
+        closeR := f_totalR(oSL)
+        closeTxt := ((tp1Hit or tp2Hit) and oSL == oEntry ? "BE  " : "SL  ") + str.tostring(closeR, "+0.00;-0.00") + "R"
+    else
+        if hitTP1
+            tp1Hit := true
+            label.new(bar_index, oTP1, "TP1 " + str.tostring(partialPct) + "%  +" + str.tostring(tp1R, "0.0") + "R" + (beAfterTp1 ? "  • SL→BE" : ""), style = label.style_label_left, color = color.new(color.teal, 30), textcolor = color.white, size = size.tiny)
+            alert("HTF FVG : partiel TP1 touché", alert.freq_once_per_bar)
+            if beAfterTp1
+                oSL := oEntry
+                box.set_top(slBox, oEntry)
+                box.set_bottom(slBox, oEntry)
+        if hitTP2
+            tp2Hit := true
+            float tp2Share = (1 - (tp1Hit ? pPct : 0.0)) * partial2Pct
+            bool  lockTp1 = slToTp1AfterTp2 and not na(oTP1)
+            label.new(bar_index, oTP2, "TP2 " + str.tostring(tp2Share, "0") + "%  +" + str.tostring(tp2R, "0.0") + "R" + (lockTp1 ? "  • SL→TP1" : ""), style = label.style_label_left, color = color.new(color.teal, 20), textcolor = color.white, size = size.tiny)
+            alert("HTF FVG : partiel TP2 touché", alert.freq_once_per_bar)
+            if lockTp1
+                oSL := oTP1
+                box.set_top(slBox, math.max(oEntry, oSL))
+                box.set_bottom(slBox, math.min(oEntry, oSL))
+                box.set_bgcolor(slBox, color.new(color.teal, 85))
+        if hitTP
+            doClose := true
+            closeR := f_totalR(oTP)
+            closeTxt := "TP  +" + str.tostring(closeR, "0.00") + "R"
+        else if inFlat
+            doClose := true
+            closeR := f_totalR(open)
+            closeTxt := "Fin marché  " + str.tostring(closeR, "+0.00;-0.00") + "R"
+        else if closeEOS and not inTrade
+            doClose := true
+            closeR := f_totalR(open)
+            closeTxt := "Fin fenêtre  " + str.tostring(closeR, "+0.00;-0.00") + "R"
+
+if orderState > 0 and not doCancel and not doClose
+    box.set_right(tpBox, bar_index + 1)
+    box.set_right(slBox, bar_index + 1)
+    line.set_x2(entryLine, bar_index + 1)
+    line.set_x2(tp1Line, bar_index + 1)
+    line.set_x2(tp2Line, bar_index + 1)
+
+if doCancel
+    nCancel += 1
+    tradeNo += 1
+    tradeLog.push(f_tradeRec("ANNULÉ (" + cancelWhy + ")", na))
+    if showCancelled
+        box.set_right(tpBox, bar_index)
+        box.set_right(slBox, bar_index)
+        line.set_x2(entryLine, bar_index)
+        line.set_x2(tp1Line, bar_index)
+        line.set_x2(tp2Line, bar_index)
+        box.set_bgcolor(tpBox, color.new(color.gray, 90))
+        box.set_bgcolor(slBox, color.new(color.gray, 90))
+        label.new(bar_index, oEntry, "Annulé\n" + cancelWhy, style = label.style_label_left, color = color.new(color.gray, 70), textcolor = color.white, size = size.tiny)
+    else
+        box.delete(tpBox)
+        box.delete(slBox)
+        line.delete(entryLine)
+        line.delete(tp1Line)
+        line.delete(tp2Line)
+        box.delete(fvgBox)
+    orderState := 0
+
+if doClose
+    tradeNo += 1
+    tradeLog.push(f_tradeRec(str.startswith(closeTxt, "TP") ? "TP" : str.startswith(closeTxt, "BE") ? "BE" : str.startswith(closeTxt, "Fin marché") ? "CLÔTURE MARCHÉ" : str.startswith(closeTxt, "Fin") ? "FIN FENÊTRE" : "SL", closeR))
+    if closeR > 0
+        nWins += 1
+    else if closeR < 0
+        nLosses += 1
+    else
+        nOther += 1
+    totalR += closeR
+    tradeRs.push(closeR)
+    dayR += closeR
+    dayTrades += 1
+    if closeR > 0
+        grossWin += closeR
+        winStreak += 1
+        lossStreak := 0
+    else if closeR < 0
+        grossLoss -= closeR
+        lossStreak += 1
+        winStreak := 0
+    maxWinStreak := math.max(maxWinStreak, winStreak)
+    maxLossStreak := math.max(maxLossStreak, lossStreak)
+    peakR := math.max(peakR, totalR)
+    maxDD := math.max(maxDD, peakR - totalR)
+    box.set_right(tpBox, bar_index)
+    box.set_right(slBox, bar_index)
+    line.set_x2(entryLine, bar_index)
+    line.set_x2(tp1Line, bar_index)
+    line.set_x2(tp2Line, bar_index)
+    color lc = closeR > 0 ? color.teal : closeR < 0 ? color.red : color.gray
+    float ly = str.startswith(closeTxt, "TP") ? oTP : str.startswith(closeTxt, "Fin") ? open : oSL
+    label.new(bar_index, ly, closeTxt, style = label.style_label_left, color = lc, textcolor = color.white, size = size.small)
+    alert("HTF FVG : " + closeTxt, alert.freq_once_per_bar)
+    orderState := 0
+
+// ════════════════════════════════════════════════════════════════
+// SESSIONS : CONSTRUCTION DES NIVEAUX + DÉTECTION DES SWEEPS
+// ════════════════════════════════════════════════════════════════
+bool   anyH = false
+bool   anyL = false
+string hNames = ""
+string lNames = ""
+float  hOpp = na               // low (le plus haut) des sessions dont le high vient d'être sweepé
+float  lOpp = na               // high (le plus bas) des sessions dont le low vient d'être sweepé
+
+float tpOff = tpOffsetTicks * syminfo.mintick
+
+for s in sessions
+    if not s.enabled
+        continue
+    bool isIn = not na(time(timeframe.period, s.sess, tz))
+
+    if isIn and not s.wasIn
+        // Début de session : on remplace les anciens niveaux
+        s.h := high
+        s.l := low
+        s.startBar := bar_index
+        s.done := false
+        s.sweptH := false
+        s.sweptL := false
+        s.midTaken := false
+        if showBoxes
+            s.bx := box.new(bar_index, high, bar_index, low, border_color = color.new(s.col, 50), bgcolor = s.col, text = s.name, text_size = size.small, text_color = color.new(color.gray, 20), text_halign = text.align_left, text_valign = text.align_top)
+    else if isIn
+        s.h := math.max(s.h, high)
+        s.l := math.min(s.l, low)
+        if showBoxes
+            box.set_top(s.bx, s.h)
+            box.set_bottom(s.bx, s.l)
+            box.set_right(s.bx, bar_index)
+    else if s.wasIn and not na(s.h)
+        // Fin de session : niveaux figés
+        s.done := true
+        if showLevels
+            s.hl := line.new(s.startBar, s.h, bar_index, s.h, color = color.new(s.col, 0), style = line.style_dashed)
+            s.ll := line.new(s.startBar, s.l, bar_index, s.l, color = color.new(s.col, 0), style = line.style_dashed)
+        // Trade en cours pendant cette session → nouvelle cible = high (long) / low (short) de la session
+        if retarget and orderState == 2 and not doClose
+            float nt = oDir == 1 ? s.h - tpOff : s.l + tpOff
+            bool  ok = (nt - oEntry) * oDir / oRisk >= minRR and (oDir == 1 ? nt > close : nt < close) and nt != oTP
+            if ok
+                oTP := nt
+                box.set_top(tpBox, math.max(oEntry, oTP))
+                box.set_bottom(tpBox, math.min(oEntry, oTP))
+                if not na(oTP1) and not tp1Hit and math.abs(oTP1 - oEntry) >= math.abs(oTP - oEntry)
+                    oTP1 := na
+                    line.delete(tp1Line)
+                if not na(oTP2) and not tp2Hit and math.abs(oTP2 - oEntry) >= math.abs(oTP - oEntry)
+                    oTP2 := na
+                    line.delete(tp2Line)
+                label.new(bar_index, oTP, "TP → " + s.name + (oDir == 1 ? " H" : " L") + "  " + str.tostring((oTP - oEntry) * oDir / oRisk, "0.0") + "R", style = label.style_label_left, color = color.new(color.blue, 40), textcolor = color.white, size = size.tiny)
+                alert("HTF FVG : TP déplacé sur " + s.name + (oDir == 1 ? " high" : " low") + " @ " + str.tostring(oTP, format.mintick), alert.freq_once_per_bar)
+
+    if s.done and not isIn
+        if not s.sweptH and high > s.h
+            s.sweptH := true
+            line.set_x2(s.hl, bar_index)
+            if inTrade
+                anyH := true
+                hNames += (hNames == "" ? "" : " + ") + s.name
+                hOpp := na(hOpp) ? s.l : math.max(hOpp, s.l)
+        if not s.sweptL and low < s.l
+            s.sweptL := true
+            line.set_x2(s.ll, bar_index)
+            if inTrade
+                anyL := true
+                lNames += (lNames == "" ? "" : " + ") + s.name
+                lOpp := na(lOpp) ? s.h : math.min(lOpp, s.h)
+        float mid = (s.h + s.l) / 2
+        if not s.midTaken and high >= mid and low <= mid
+            s.midTaken := true
+        if not s.sweptH
+            line.set_x2(s.hl, bar_index)
+        if not s.sweptL
+            line.set_x2(s.ll, bar_index)
+
+    s.wasIn := isIn
+
+// Plus haut / plus bas du jour + PDH/PDL consommés
+if not newDay
+    dayH := math.max(nz(dayH, high), high)
+    dayL := math.min(nz(dayL, low), low)
+if not na(pdh) and high > pdh
+    pdhTaken := true
+if not na(pdl) and low < pdl
+    pdlTaken := true
+
+// Suivi du swing : extrême atteint depuis le sweep
+if bias == -1 and bar_index > sweepBar and high > swingPrice
+    swingPrice := high
+    swingBar := bar_index
+else if bias == 1 and bar_index > sweepBar and low < swingPrice
+    swingPrice := low
+    swingBar := bar_index
+
+// ════════════════════════════════════════════════════════════════
+// FVG HTF : DÉTECTION (non repeint) + TOUCH
+// ════════════════════════════════════════════════════════════════
+type HFvg
+    float  top
+    float  bot
+    int    dir
+    string tf
+    int    t                // heure de la 1ère bougie HTF
+    bool   left = false     // le prix est sorti de la zone (nécessaire avant un touch)
+    int    touches = 0
+    box    bx = na
+
+var array<HFvg> htfFvgs = array.new<HFvg>()
+
+// FVG sur la dernière bougie HTF clôturée ([1] + lookahead_on = pas de repaint)
+f_htfData() =>
+    bool bull = low[1] > high[3]
+    bool bear = high[1] < low[3]
+    [bull, bear, bull ? low[1] : low[3], bull ? high[3] : high[1], time[3], time[1]]
+
+f_tfLabel(string tf) =>
+    int sec = timeframe.in_seconds(tf)
+    sec >= 86400 ? tf : sec >= 3600 ? str.tostring(sec / 3600) + "h" : str.tostring(sec / 60) + "m"
+
+[b1, r1, t1, d1, s1t, e1] = request.security(syminfo.tickerid, h1Tf, f_htfData(), lookahead = barmerge.lookahead_on)
+[b2, r2, t2, d2, s2t, e2] = request.security(syminfo.tickerid, h2Tf, f_htfData(), lookahead = barmerge.lookahead_on)
+[b3, r3, t3, d3, s3t, e3] = request.security(syminfo.tickerid, h3Tf, f_htfData(), lookahead = barmerge.lookahead_on)
+[b4, r4, t4, d4, s4t, e4] = request.security(syminfo.tickerid, h4Tf, f_htfData(), lookahead = barmerge.lookahead_on)
+
+// Ajoute le FVG d'une unité de temps quand une nouvelle bougie HTF vient de clôturer
+f_addHtf(bool on, string tf, bool isBull, bool isBear, float top, float bot, int tStart, int tEnd, int tEndPrev) =>
+    bool valid = on and timeframe.in_seconds(tf) > timeframe.in_seconds() and tEnd != tEndPrev and (isBull or isBear) and top - bot >= htfMinTicks * syminfo.mintick
+    if valid
+        int dir = isBull ? 1 : -1
+        string lbl = f_tfLabel(tf)
+        htfFvgs.push(HFvg.new(top, bot, dir, lbl, tStart, dir == 1 ? low > top : high < bot, 0))
+        if htfFvgs.size() > htfMaxActive
+            htfFvgs.shift()
+
+f_addHtf(h1On, h1Tf, b1, r1, t1, d1, s1t, e1, e1[1])
+f_addHtf(h2On, h2Tf, b2, r2, t2, d2, s2t, e2, e2[1])
+f_addHtf(h3On, h3Tf, b3, r3, t3, d3, s3t, e3, e3[1])
+f_addHtf(h4On, h4Tf, b4, r4, t4, d4, s4t, e4, e4[1])
+
+// Zone HTF terminée (mitigée) : dessinée au moment de la mitigation, du début du FVG à la bougie de mitigation
+f_drawDone(HFvg z) =>
+    if showHtf and showHtfDone
+        color c = z.dir == 1 ? color.teal : color.red
+        box.new(z.t, z.top, time, z.bot, xloc = xloc.bar_time, border_color = color.new(c, 70), border_style = line.style_dotted, bgcolor = color.new(c, 95), text = "FVG " + z.tf + " mitigé", text_size = size.tiny, text_color = color.new(c, 40), text_halign = text.align_right, text_valign = text.align_top)
+
+// Parcours : mitigation, touch
+HFvg  hitBull = na
+HFvg  hitBear = na
+int   nH = htfFvgs.size()
+if nH > 0
+    for i = nH - 1 to 0
+        HFvg z = htfFvgs.get(i)
+        float mid = (z.top + z.bot) / 2
+        bool  inval = z.dir == 1 ? (htfMitig == "Clôture" ? close < z.bot : low < z.bot) : (htfMitig == "Clôture" ? close > z.top : high > z.top)
+        bool  old = htfMaxAge > 0 and (time - z.t) / (timeframe.in_seconds() * 1000) > htfMaxAge
+        if inval or old
+            f_drawDone(z)
+            htfFvgs.remove(i)
+        else
+            bool touched = z.dir == 1 ? (htfTouch == "Mèche" ? low <= z.top : htfTouch == "50% (CE)" ? low <= mid : close <= z.top and close >= z.bot) : (htfTouch == "Mèche" ? high >= z.bot : htfTouch == "50% (CE)" ? high >= mid : close >= z.bot and close <= z.top)
+            if z.left and touched
+                z.touches += 1
+                z.left := false      // il faudra ressortir de la zone avant un nouveau touch
+                if z.dir == 1 and (na(hitBull) or z.top > hitBull.top)
+                    hitBull := z
+                if z.dir == -1 and (na(hitBear) or z.bot < hitBear.bot)
+                    hitBear := z
+            else if not z.left
+                z.left := z.dir == 1 ? low > z.top : high < z.bot
+
+// FVG HTF actifs : redessinés sur la dernière bougie et prolongés à droite jusqu'à leur mitigation
+// (boîtes recréées à chaque fois → jamais supprimées par la limite de 500 boîtes)
+var array<box> htfPool = array.new<box>()
+if showHtf and barstate.islast
+    for bxo in htfPool
+        box.delete(bxo)
+    htfPool.clear()
+    for z in htfFvgs
+        color c = z.dir == 1 ? color.teal : color.red
+        htfPool.push(box.new(z.t, z.top, time, z.bot, xloc = xloc.bar_time, extend = extend.right, border_color = color.new(c, 50), bgcolor = z.touches > 0 ? color.new(c, 80) : (z.dir == 1 ? colHtfBull : colHtfBear), text = "FVG " + z.tf + (z.touches > 0 ? "  touché ×" + str.tostring(z.touches) : ""), text_size = size.tiny, text_color = c, text_halign = text.align_left, text_valign = text.align_top))
+
+int touchDir = not na(hitBull) and na(hitBear) ? 1 : not na(hitBear) and na(hitBull) ? -1 : 0
+
+if touchDir != 0 and inTrade
+    HFvg hz = touchDir == 1 ? hitBull : hitBear
+    // Un touch dans l'autre sens remplace l'ordre limite en attente
+    if orderState == 1 and oDir != touchDir and bar_index > oBar
+        nCancel += 1
+        tradeNo += 1
+        tradeLog.push(f_tradeRec("ANNULÉ (Touch FVG HTF opposé)", na))
+        if showCancelled
+            box.set_right(tpBox, bar_index)
+            box.set_right(slBox, bar_index)
+            line.set_x2(entryLine, bar_index)
+            box.set_bgcolor(tpBox, color.new(color.gray, 90))
+            box.set_bgcolor(slBox, color.new(color.gray, 90))
+            label.new(bar_index, oEntry, "Annulé\nTouch FVG HTF opposé", style = label.style_label_left, color = color.new(color.gray, 70), textcolor = color.white, size = size.tiny)
+        else
+            box.delete(tpBox)
+            box.delete(slBox)
+            line.delete(entryLine)
+            box.delete(fvgBox)
+        orderState := 0
+    bias := touchDir
+    sweepBar := bar_index
+    swingPrice := touchDir == 1 ? low : high
+    swingBar := bar_index
+    tzTop := hz.top
+    tzBot := hz.bot
+    sweepName := "touch FVG " + hz.tf + (touchDir == 1 ? " haussier " : " baissier ") + str.format_time(hz.t, "dd/MM HH:mm", tz)
+    label.new(bar_index, touchDir == 1 ? low : high, "FVG " + hz.tf, style = touchDir == 1 ? label.style_label_up : label.style_label_down, color = color.new(touchDir == 1 ? color.teal : color.red, 30), textcolor = color.white, size = size.tiny)
+
+// ════════════════════════════════════════════════════════════════
+// DÉTECTION FVG / VI LTF + PLACEMENT ORDRE
+// ════════════════════════════════════════════════════════════════
+float minGap = minFvgTicks * syminfo.mintick
+float slBuf  = slBufTicks * syminfo.mintick
+bool  slOn2  = slCandle == "2ème bougie"
+bool  slSwing = slCandle == "Swing"
+bool  canSearch = inTrade and not inFlat and orderState == 0 and bias != 0 and tradesCount < maxTrades and not na(sweepBar)
+
+// Le pattern doit démarrer à/après la bougie du sweep (option) — n = nombre de bougies du pattern
+f_timingOk(int n) =>
+    int firstBar = bar_index - (n - 1)
+    bool afterSweep = fvgAfterSweep ? firstBar >= sweepBar : bar_index >= sweepBar
+    bool nearSwing  = maxSwingBars == 0 or math.abs(firstBar - swingBar) <= maxSwingBars
+    afterSweep and nearSwing
+
+// Option : le FVG/VI LTF doit chevaucher le FVG HTF touché
+f_overlapOk(float t, float b) =>
+    not ltfInside or (b <= tzTop and t >= tzBot)
+
+f_entry(float top, float bot, int dir) =>
+    float proximal = dir == 1 ? top : bot
+    float distal   = dir == 1 ? bot : top
+    entryMode == "Début FVG" ? proximal : entryMode == "Fin FVG" ? distal : (top + bot) / 2
+
+// Corps des bougies (pour le VI)
+float bTop0 = math.max(open, close)
+float bBot0 = math.min(open, close)
+float bTop1 = math.max(open[1], close[1])
+float bBot1 = math.min(open[1], close[1])
+
+if canSearch
+    bool   found = false
+    float  top = na
+    float  bot = na
+    float  sl = na
+    int    nBars = 0
+    string kind = ""
+    int    slOff = na               // décalage de la bougie qui porte le SL (0 = bougie actuelle)
+    bool   useFvg = zoneType != "VI seulement"
+    bool   useVi  = zoneType != "FVG seulement"
+    if bias == 1
+        if useFvg and f_timingOk(3) and f_overlapOk(low, high[2]) and low > high[2] and low - high[2] >= minGap
+            // FVG haussier : zone high[2] → low ; SL mèche basse de la bougie choisie
+            top := low
+            bot := high[2]
+            sl := (slOn2 ? low[1] : low[2]) - slBuf
+            slOff := slOn2 ? 1 : 2
+            nBars := 3
+            kind := "FVG"
+        else if useVi and f_timingOk(2) and f_overlapOk(bBot0, bTop1) and close > open and close[1] > open[1] and bBot0 > bTop1 and low <= high[1] and bBot0 - bTop1 >= minGap
+            // VI haussier : gap entre les corps, mèches qui se chevauchent ; SL mèche basse de la bougie choisie
+            top := bBot0
+            bot := bTop1
+            sl := (slOn2 ? low : low[1]) - slBuf
+            slOff := slOn2 ? 0 : 1
+            nBars := 2
+            kind := "VI"
+    else if bias == -1
+        if useFvg and f_timingOk(3) and f_overlapOk(low[2], high) and high < low[2] and low[2] - high >= minGap
+            // FVG baissier : zone high → low[2] ; SL mèche haute de la bougie choisie
+            top := low[2]
+            bot := high
+            sl := (slOn2 ? high[1] : high[2]) + slBuf
+            slOff := slOn2 ? 1 : 2
+            nBars := 3
+            kind := "FVG"
+        else if useVi and f_timingOk(2) and f_overlapOk(bBot1, bTop0) and close < open and close[1] < open[1] and bTop0 < bBot1 and high >= low[1] and bBot1 - bTop0 >= minGap
+            // VI baissier ; SL mèche haute de la bougie choisie
+            top := bBot1
+            bot := bTop0
+            sl := (slOn2 ? high : high[1]) + slBuf
+            slOff := slOn2 ? 0 : 1
+            nBars := 2
+            kind := "VI"
+    // SL au swing (extrême depuis le sweep) au lieu de la mèche du FVG/VI
+    if slSwing and nBars > 0
+        sl := bias == 1 ? swingPrice - slBuf : swingPrice + slBuf
+        slOff := bar_index - swingBar
+    bool  isMarket = orderType == "Marché"
+    float entry = nBars > 0 ? (isMarket ? close : f_entry(top, bot, bias)) : na
+    found := nBars > 0 and (bias == 1 ? entry > sl : sl > entry)
+    float tpF = na
+    float tp1 = na
+    float tp2 = na
+    if found
+        float r = math.abs(entry - sl)
+        float off = tpOffsetTicks * syminfo.mintick
+        // Liquidités opposées non sweepées, triées de la plus proche à la plus lointaine
+        array<float> liq = array.new<float>()
+        if tpMode == "Liquidité opposée"
+            for ss in sessions
+                if ss.enabled and ss.done
+                    if bias == 1 and not ss.sweptH and ss.h > entry
+                        liq.push(ss.h - off)
+                    if bias == -1 and not ss.sweptL and ss.l < entry
+                        liq.push(ss.l + off)
+                    float m = (ss.h + ss.l) / 2
+                    if useMid and not ss.midTaken
+                        if bias == 1 and m > entry
+                            liq.push(m - off)
+                        if bias == -1 and m < entry
+                            liq.push(m + off)
+            if usePdhl
+                if bias == 1 and not na(pdh) and not pdhTaken and pdh > entry
+                    liq.push(pdh - off)
+                if bias == -1 and not na(pdl) and not pdlTaken and pdl < entry
+                    liq.push(pdl + off)
+            liq.sort(bias == 1 ? order.ascending : order.descending)
+            // ignorer les liquidités sous le RR minimum
+            while liq.size() > 0 and math.abs(liq.first() - entry) / r < minRR
+                liq.shift()
+            if maxRR > 0
+                while liq.size() > 0 and math.abs(liq.last() - entry) / r > maxRR
+                    liq.pop()
+        if liq.size() > 0
+            bool liqPartial = usePartial and partialMode == "1ère liquidité" and liq.size() >= 2
+            tpF := liqPartial ? liq.get(1) : liq.first()
+            if liqPartial
+                tp1 := liq.first()
+        else if tpMode == "RR fixe" or fallbackRR
+            tpF := entry + bias * rr * r
+        if usePartial and partialMode == "R fixe" and not na(tpF)
+            float p1 = entry + bias * partialRR * r
+            tp1 := math.abs(p1 - entry) < math.abs(tpF - entry) ? p1 : na
+        found := not na(tpF)
+        // TP2 : entre le TP1 (ou l'entrée) et le TP final
+        if usePartial2 and found
+            float p2 = partial2Mode == "R fixe" ? entry + bias * partial2RR * r : entry + (tpF - entry) * partial2Path / 100.0
+            float lo = na(tp1) ? 0.0 : math.abs(tp1 - entry)
+            tp2 := math.abs(p2 - entry) > lo and math.abs(p2 - entry) < math.abs(tpF - entry) ? p2 : na
+    if found
+        oDir := bias
+        oEntry := entry
+        oSL := sl
+        oTP := tpF
+        oTP1 := tp1
+        tp1Hit := false
+        oTP2 := tp2
+        tp2Hit := false
+        oRisk := math.abs(entry - sl)
+        oSL0 := sl
+        oKind := kind
+        oSweep := sweepName
+        oTime := time
+        fillTime := na
+        oBar := bar_index
+        if oneOrderPerSweep
+            bias := 0
+        color cTP = colTP
+        color cSL = colSL
+        if isMarket
+            // Exécution immédiate à la clôture → position ouverte
+            orderState := 2
+            fillBar := bar_index
+            fillTime := time
+            tradesCount += 1
+            cTP := color.new(colTP, math.max(color.t(colTP) - 15, 0))
+            cSL := color.new(colSL, math.max(color.t(colSL) - 15, 0))
+        else
+            orderState := 1
+        tpBox := box.new(bar_index, math.max(oEntry, oTP), bar_index + 1, math.min(oEntry, oTP), border_color = na, bgcolor = cTP)
+        slBox := box.new(bar_index, math.max(oEntry, oSL), bar_index + 1, math.min(oEntry, oSL), border_color = na, bgcolor = cSL)
+        entryLine := line.new(bar_index, oEntry, bar_index + 1, oEntry, color = color.gray, width = 1)
+        tp1Line := na(oTP1) ? na : line.new(bar_index, oTP1, bar_index + 1, oTP1, color = color.teal, style = line.style_dashed)
+        tp2Line := na(oTP2) ? na : line.new(bar_index, oTP2, bar_index + 1, oTP2, color = color.teal, style = line.style_dotted)
+        if showFvg
+            fvgBox := box.new(bar_index - (nBars - 1), top, bar_index, bot, border_color = color.new(colFvg, 40), bgcolor = colFvg, text = kind, text_size = size.tiny, text_color = color.new(color.orange, 0))
+        if showSlMark and not na(slOff)
+            // Repère sur la mèche utilisée pour le SL
+            label.new(bar_index - slOff, oSL, "SL", style = oDir == 1 ? label.style_label_up : label.style_label_down, color = color.new(color.red, 20), textcolor = color.white, size = size.tiny)
+        alert("HTF FVG : " + (isMarket ? "entrée marché " : "ordre limite ") + kind + " " + (oDir == 1 ? "LONG" : "SHORT") + " @ " + str.tostring(oEntry, format.mintick) + " | SL " + str.tostring(oSL, format.mintick) + " | TP " + str.tostring(oTP, format.mintick) + " (" + str.tostring(math.abs(oTP - oEntry) / oRisk, "0.0") + "R)", alert.freq_once_per_bar)
+
+// ════════════════════════════════════════════════════════════════
+// STATISTIQUES
+// ════════════════════════════════════════════════════════════════
+var int testStart = time
+tblSize = tblSizeIn == "Minuscule" ? size.tiny : tblSizeIn == "Normal" ? size.normal : size.small
+
+pos = statsPos == "Haut gauche" ? position.top_left : statsPos == "Bas droite" ? position.bottom_right : statsPos == "Bas gauche" ? position.bottom_left : position.top_right
+var table stats = table.new(pos, 2, 45, bgcolor = color.new(color.black, 20), border_width = 1)
+
+f_row(int row, string name, string val, color c) =>
+    table.cell(stats, 0, row, name, text_color = color.white, text_size = tblSize, text_halign = text.align_left)
+    table.cell(stats, 1, row, val, text_color = c, text_size = tblSize, text_halign = text.align_right)
+
+f_header(int row, string name) =>
+    table.cell(stats, 0, row, name, text_color = color.orange, text_size = tblSize, text_halign = text.align_left)
+    table.cell(stats, 1, row, "", text_size = tblSize)
+
+f_col(float v) =>
+    v > 0 ? color.teal : v < 0 ? color.red : color.white
+
+f_fmt(float v, string f) =>
+    na(v) ? "—" : str.tostring(v, f)
+
+f_date(int t) =>
+    str.format_time(t, "yyyy-MM-dd HH:mm", tz)
+
+// islastconfirmedhistory = dernière bougie historique (rapport imprimé une seule fois dans les logs)
+if (barstate.islast or barstate.islastconfirmedhistory) and (showTable or exportLog or exportAlert)
+    // Jours : on inclut la journée en cours si elle a des trades
+    array<float> days = dailyRs.copy()
+    if dayTrades > 0
+        days.push(dayR)
+    int nDays = days.size()
+    int upDays = 0
+    int downDays = 0
+    float bestDay = na
+    float worstDay = na
+    for d in days
+        if d > 0
+            upDays += 1
+        else if d < 0
+            downDays += 1
+        bestDay := na(bestDay) ? d : math.max(bestDay, d)
+        worstDay := na(worstDay) ? d : math.min(worstDay, d)
+
+    int   nTrades = tradeRs.size()
+    float wr      = nTrades > 0 ? nWins * 100.0 / nTrades : 0.0
+    float avgR    = nTrades > 0 ? tradeRs.avg() : 0.0
+    float sdR     = nTrades > 1 ? tradeRs.stdev(false) : na
+    float avgWin  = nWins > 0 ? grossWin / nWins : 0.0
+    float avgLoss = nLosses > 0 ? grossLoss / nLosses : 0.0
+    float pf      = grossLoss > 0 ? grossWin / grossLoss : na
+    // Sharpe / Sortino (taux sans risque = 0)
+    float sharpeTrade = not na(sdR) and sdR > 0 ? avgR / sdR : na
+    float dAvg = nDays > 0 ? days.avg() : na
+    float dSd  = nDays > 1 ? days.stdev(false) : na
+    float sharpeDay = not na(dSd) and dSd > 0 ? dAvg / dSd * math.sqrt(annualDays) : na
+    float downSq = 0.0
+    for d in days
+        downSq += d < 0 ? d * d : 0.0
+    float downDev = nDays > 1 ? math.sqrt(downSq / nDays) : na
+    float sortino = not na(downDev) and downDev > 0 ? dAvg / downDev * math.sqrt(annualDays) : na
+    float recovery = maxDD > 0 ? totalR / maxDD : na
+
+    // ── Config en texte
+    array<string> sessList = array.new<string>()
+    for x in sessions
+        if x.enabled
+            sessList.push(x.name + " " + x.sess)
+    string cSessions = sessList.join(", ")
+    string cHtf     = (h1On ? h1Tf + " " : "") + (h2On ? h2Tf + " " : "") + (h3On ? h3Tf + " " : "") + (h4On ? h4Tf : "")
+    string cSL      = slCandle + (slBufTicks > 0 ? " +" + str.tostring(slBufTicks) + " ticks" : "")
+    string cEntry   = orderType == "Marché" ? "Marché (clôture)" : "Limite " + entryMode
+    string cTP      = tpMode == "RR fixe" ? "RR fixe " + str.tostring(rr) : "Liquidité opposée (RR " + str.tostring(minRR) + "–" + (maxRR > 0 ? str.tostring(maxRR) : "∞") + (usePdhl ? ", PDH/PDL" : "") + (useMid ? ", mid sessions" : "") + (fallbackRR ? ", repli RR " + str.tostring(rr) : "") + ")" + (retarget ? " + re-ciblage session" : "")
+    string cPartial = usePartial ? str.tostring(partialPct) + "% sur " + (partialMode == "R fixe" ? str.tostring(partialRR) + "R" : "1ère liquidité") + (beAfterTp1 ? ", BE" : "") : "Non"
+    cPartial += usePartial2 ? " | TP2 " + str.tostring(partial2Pct) + "% du reste sur " + (partial2Mode == "R fixe" ? str.tostring(partial2RR) + "R" : str.tostring(partial2Path) + "% du chemin") + (slToTp1AfterTp2 ? ", SL→TP1" : "") : ""
+    string cFilters = "Swing ≤ " + (maxSwingBars == 0 ? "∞" : str.tostring(maxSwingBars)) + " bougies" + (oneOrderPerSweep ? ", 1 ordre/touch" : "") + ", HTF " + cHtf + ", touch " + htfTouch + (ltfInside ? ", LTF dans HTF" : "") + ", " + str.tostring(maxTrades) + " trades/jour" + (expiryBars > 0 ? ", expire " + str.tostring(expiryBars) + " b." : "") + (cancelTpMissed ? ", annul. si TP avant entrée" : "") + (closeEOS ? ", clôture fin fenêtre" : "") + (flatBeforeClose ? ", flat " + str.tostring(flatMinutes) + " min avant " + str.format("{0,number,00}:{1,number,00}", mktCloseH, mktCloseM) : "")
+    string cMarket  = syminfo.ticker + " " + timeframe.period + (timeframe.isminutes ? "m" : "")
+    string cPeriod  = f_date(testStart) + " → " + f_date(time)
+
+    if showTable
+        f_header(0, "TRADES")
+        f_row(1, "Trades", str.tostring(nTrades), color.white)
+        f_row(2, "Gagnants / Perdants / BE", str.tostring(nWins) + " / " + str.tostring(nLosses) + " / " + str.tostring(nOther), color.white)
+        f_row(3, "Win rate", str.tostring(wr, "0.0") + " %", color.white)
+        f_row(4, "Ordres annulés", str.tostring(nCancel), color.gray)
+        f_row(5, "Gain moyen / Perte moy.", "+" + str.tostring(avgWin, "0.00") + "R / -" + str.tostring(avgLoss, "0.00") + "R", color.white)
+        f_row(6, "Espérance / trade", str.tostring(avgR, "+0.00;-0.00") + "R", f_col(avgR))
+        f_row(7, "Profit factor", f_fmt(pf, "0.00"), na(pf) ? color.white : pf >= 1 ? color.teal : color.red)
+        f_row(8, "Série gagnante / perdante max", str.tostring(maxWinStreak) + " / " + str.tostring(maxLossStreak), color.white)
+        f_header(9, "JOURS")
+        f_row(10, "Jours tradés", str.tostring(nDays), color.white)
+        f_row(11, "Jours profitables", str.tostring(upDays) + (nDays > 0 ? "  (" + str.tostring(upDays * 100.0 / nDays, "0") + " %)" : ""), color.teal)
+        f_row(12, "Jours perdants", str.tostring(downDays) + (nDays > 0 ? "  (" + str.tostring(downDays * 100.0 / nDays, "0") + " %)" : ""), color.red)
+        f_row(13, "Jours neutres", str.tostring(nDays - upDays - downDays), color.white)
+        f_row(14, "Meilleur / pire jour", na(bestDay) ? "—" : str.tostring(bestDay, "+0.00;-0.00") + "R / " + str.tostring(worstDay, "+0.00;-0.00") + "R", color.white)
+        f_header(15, "PERFORMANCE")
+        f_row(16, "Total R", str.tostring(totalR, "+0.00;-0.00"), f_col(totalR))
+        f_row(17, "Max drawdown", "-" + str.tostring(maxDD, "0.00") + "R", color.red)
+        f_row(18, "Recovery factor", f_fmt(recovery, "0.00"), color.white)
+        f_row(19, "Sharpe (par trade)", f_fmt(sharpeTrade, "0.00"), color.white)
+        f_row(20, "Sharpe annualisé (jours)", f_fmt(sharpeDay, "0.00"), color.white)
+        f_row(21, "Sortino annualisé (jours)", f_fmt(sortino, "0.00"), color.white)
+        if showConfig
+            f_header(22, "CONFIG")
+            f_row(23, "Marché", cMarket, color.white)
+            f_row(24, "Période", cPeriod, color.white)
+            f_row(25, "Sessions", cSessions, color.white)
+            f_row(26, "Fenêtre de trading", tradeSess + " (" + tz + ")", color.white)
+            f_row(27, "Zone", zoneType + (minFvgTicks > 0 ? " ≥ " + str.tostring(minFvgTicks) + " ticks" : ""), color.white)
+            f_row(28, "Entrée", cEntry, color.white)
+            f_row(29, "SL", cSL, color.white)
+            f_row(30, "TP", cTP, color.white)
+            f_row(31, "Partiel", cPartial, color.white)
+            f_row(32, "Filtres", cFilters, color.white)
+
+    // ── Export (Pine Logs / alerte)
+    if exportLog or exportAlert
+        string rep = ""
+        if exportFmt == "JSON"
+            rep := "{" +
+                 "\"marche\":\"" + cMarket + "\",\"periode\":\"" + cPeriod + "\"," +
+                 "\"config\":{\"sessions\":\"" + cSessions + "\",\"fenetre\":\"" + tradeSess + "\",\"tz\":\"" + tz + "\",\"zone\":\"" + zoneType + "\",\"entree\":\"" + cEntry + "\",\"sl\":\"" + cSL + "\",\"tp\":\"" + cTP + "\",\"partiel\":\"" + cPartial + "\",\"filtres\":\"" + cFilters + "\"}," +
+                 "\"stats\":{\"trades\":" + str.tostring(nTrades) + ",\"gagnants\":" + str.tostring(nWins) + ",\"perdants\":" + str.tostring(nLosses) + ",\"be\":" + str.tostring(nOther) + ",\"annules\":" + str.tostring(nCancel) +
+                 ",\"winrate\":" + str.tostring(wr, "0.0") + ",\"esperance_r\":" + str.tostring(avgR, "0.000") + ",\"profit_factor\":" + (na(pf) ? "null" : str.tostring(pf, "0.00")) +
+                 ",\"total_r\":" + str.tostring(totalR, "0.00") + ",\"max_dd_r\":" + str.tostring(maxDD, "0.00") + ",\"recovery\":" + (na(recovery) ? "null" : str.tostring(recovery, "0.00")) +
+                 ",\"sharpe_trade\":" + (na(sharpeTrade) ? "null" : str.tostring(sharpeTrade, "0.00")) + ",\"sharpe_annuel\":" + (na(sharpeDay) ? "null" : str.tostring(sharpeDay, "0.00")) + ",\"sortino_annuel\":" + (na(sortino) ? "null" : str.tostring(sortino, "0.00")) +
+                 ",\"jours\":" + str.tostring(nDays) + ",\"jours_profitables\":" + str.tostring(upDays) + ",\"jours_perdants\":" + str.tostring(downDays) +
+                 ",\"meilleur_jour_r\":" + (na(bestDay) ? "null" : str.tostring(bestDay, "0.00")) + ",\"pire_jour_r\":" + (na(worstDay) ? "null" : str.tostring(worstDay, "0.00")) +
+                 ",\"serie_gagnante_max\":" + str.tostring(maxWinStreak) + ",\"serie_perdante_max\":" + str.tostring(maxLossStreak) + "}}"
+        else
+            rep := "=== FVG HTF → FVG LTF — rapport ===\n" +
+                 "Marché : " + cMarket + "\nPériode : " + cPeriod + "\n\n" +
+                 "--- CONFIG ---\nSessions : " + cSessions + "\nFenêtre : " + tradeSess + " (" + tz + ")\nZone : " + zoneType + "\nEntrée : " + cEntry + "\nSL : " + cSL + "\nTP : " + cTP + "\nPartiel : " + cPartial + "\nFiltres : " + cFilters + "\n\n" +
+                 "--- STATS ---\nTrades : " + str.tostring(nTrades) + " (G " + str.tostring(nWins) + " / P " + str.tostring(nLosses) + " / BE " + str.tostring(nOther) + ", annulés " + str.tostring(nCancel) + ")" +
+                 "\nWin rate : " + str.tostring(wr, "0.0") + " %\nEspérance : " + str.tostring(avgR, "+0.00;-0.00") + "R\nProfit factor : " + f_fmt(pf, "0.00") +
+                 "\nTotal : " + str.tostring(totalR, "+0.00;-0.00") + "R\nMax DD : -" + str.tostring(maxDD, "0.00") + "R\nRecovery : " + f_fmt(recovery, "0.00") +
+                 "\nSharpe trade / annuel : " + f_fmt(sharpeTrade, "0.00") + " / " + f_fmt(sharpeDay, "0.00") + "\nSortino annuel : " + f_fmt(sortino, "0.00") +
+                 "\nJours : " + str.tostring(nDays) + " (profitables " + str.tostring(upDays) + ", perdants " + str.tostring(downDays) + ", neutres " + str.tostring(nDays - upDays - downDays) + ")" +
+                 "\nMeilleur / pire jour : " + f_fmt(bestDay, "+0.00;-0.00") + "R / " + f_fmt(worstDay, "+0.00;-0.00") + "R" +
+                 "\nSéries max G / P : " + str.tostring(maxWinStreak) + " / " + str.tostring(maxLossStreak)
+        if exportLog and barstate.islastconfirmedhistory
+            log.info("\n" + rep)
+            // Journal des trades, par paquets (limite de taille d'un message de log)
+            int nLog = tradeLog.size()
+            int chunk = 30
+            int k = 0
+            while k < nLog
+                int kEnd = math.min(k + chunk, nLog)
+                array<string> part = tradeLog.slice(k, kEnd)
+                if exportFmt == "JSON"
+                    log.info("{\"trades\":[" + part.join(",") + "]}")
+                else
+                    log.info("\n--- TRADES " + str.tostring(k + 1) + "–" + str.tostring(kEnd) + " / " + str.tostring(nLog) + " ---\n" + part.join("\n"))
+                k := kEnd
+        if exportAlert and barstate.isrealtime
+            alert(rep, alert.freq_once_per_bar_close)

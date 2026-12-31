@@ -19,6 +19,31 @@ export interface Drawing {
   p2?: number;
   color?: string;
   label?: string;
+  /** line width in pixels (1..4) */
+  width?: number;
+  /** 0 = solid, 1 = dashed, 2 = dotted */
+  style?: number;
+}
+
+/** line style presets offered in the drawing editor (see dashFor in the renderer) */
+export const LINE_STYLES: { value: number; label: string }[] = [
+  { value: 0, label: '────' },
+  { value: 2, label: '- - -' },
+  { value: 3, label: '····' },
+];
+
+/** "#rrggbb" + alpha -> rgba() string (fills, glows) */
+export function withAlpha(hex: string | undefined, alpha: number, fallback = '#38bdf8'): string {
+  const h = (hex ?? fallback).trim();
+  const m = /^#?([0-9a-f]{6})$/i.exec(h);
+  if (!m) return `rgba(56,189,248,${alpha})`;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
+}
+
+/** default colour of a new drawing of that kind */
+export function defaultColor(kind: ToolKind): string {
+  return kind === 'ruler' ? '#3ddc97' : '#38bdf8';
 }
 
 export const FIB_LEVELS: { level: number; color: string }[] = [
@@ -117,6 +142,8 @@ export function drawingToVisuals(d: Drawing, spec: Spec = specFrom(null)): Visua
   const out: Visual[] = [];
   const base = { indicatorId: 'drawing', instrument: d.id };
   const color = d.color;
+  const width = Math.max(1, Math.min(4, d.width ?? 1));
+  const dash = d.style ?? 0;
 
   if (d.kind === 'hline') {
     out.push({
@@ -127,7 +154,7 @@ export function drawingToVisuals(d: Drawing, spec: Spec = specFrom(null)): Visua
       startTime: d.t1,
       extendRight: true,
       label: d.label ?? d.p1.toFixed(2),
-      style: { color: color ?? '#38bdf8', lineWidth: 1, opacity: 0.9 },
+      style: { color: color ?? '#38bdf8', lineWidth: width, lineStyle: dash, opacity: 0.9 },
     } as Visual);
     return out;
   }
@@ -138,7 +165,7 @@ export function drawingToVisuals(d: Drawing, spec: Spec = specFrom(null)): Visua
       id: `${d.id}-v`,
       type: 'verticalLine',
       time: d.t1,
-      style: { color: color ?? '#38bdf8', lineWidth: 1, lineStyle: 2 },
+      style: { color: color ?? '#38bdf8', lineWidth: width, lineStyle: dash || 2 },
     } as Visual);
     return out;
   }
@@ -155,7 +182,7 @@ export function drawingToVisuals(d: Drawing, spec: Spec = specFrom(null)): Visua
       endTime: t2,
       startPrice: d.p1,
       endPrice: p2,
-      style: { color: color ?? '#38bdf8', lineWidth: 1 },
+      style: { color: color ?? '#38bdf8', lineWidth: width, lineStyle: dash },
     } as Visual);
     return out;
   }
@@ -170,9 +197,10 @@ export function drawingToVisuals(d: Drawing, spec: Spec = specFrom(null)): Visua
       top: Math.max(d.p1, p2),
       bottom: Math.min(d.p1, p2),
       style: {
-        fillColor: 'rgba(56,189,248,0.10)',
+        fillColor: withAlpha(color, 0.1),
         borderColor: color ?? '#38bdf8',
-        borderWidth: 1,
+        borderWidth: width,
+        borderDash: dash,
       },
     } as Visual);
     return out;
@@ -200,7 +228,7 @@ export function drawingToVisuals(d: Drawing, spec: Spec = specFrom(null)): Visua
       endTime: t2,
       startPrice: d.p1,
       endPrice: p2,
-      style: { color: col, lineWidth: 1 },
+      style: { color: col, lineWidth: width },
     } as Visual);
     out.push({
       ...base,
@@ -225,7 +253,7 @@ export function drawingToVisuals(d: Drawing, spec: Spec = specFrom(null)): Visua
     endTime: Math.max(d.t1, t2),
     top: hi,
     bottom: lo,
-    style: { fillColor: 'rgba(139,124,246,0.07)' },
+    style: { fillColor: withAlpha(color, 0.07, '#8b7cf6'), borderColor: color, borderWidth: 0 },
   } as Visual);
   out.push({
     ...base,
@@ -235,7 +263,7 @@ export function drawingToVisuals(d: Drawing, spec: Spec = specFrom(null)): Visua
     endTime: t2,
     startPrice: d.p1,
     endPrice: p2,
-    style: { color: 'rgba(148,163,184,0.6)', lineWidth: 1, lineStyle: 2 },
+    style: { color: color ?? 'rgba(148,163,184,0.6)', lineWidth: width, lineStyle: 2 },
   } as Visual);
 
   const span = Math.abs(p2 - d.p1);
@@ -253,9 +281,9 @@ export function drawingToVisuals(d: Drawing, spec: Spec = specFrom(null)): Visua
       // on a zoomed-out chart only the key levels keep their text label
       alwaysLabel: level === 0 || level === 0.5 || level === 0.618 || level === 1,
       style: {
-        color: c,
-        lineWidth: level === 0.5 || level === 0.618 ? 2 : 1,
-        lineStyle: level > 1 ? 2 : 0,
+        color: color ?? c,
+        lineWidth: (level === 0.5 || level === 0.618 ? 2 : 1) * width,
+        lineStyle: dash || (level > 1 ? 2 : 0),
         opacity: span > 0 ? 0.95 : 0.5,
       },
     } as Visual);

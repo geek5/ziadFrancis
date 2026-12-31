@@ -31,6 +31,8 @@ class Imbalance:
     available_at: int
     status: str = "active"
     filled_at: int | None = None
+    #: last closed bar time the box is drawn up to (never a future bar)
+    end_time: int | None = None
 
     @property
     def mid(self) -> float:
@@ -40,7 +42,7 @@ class Imbalance:
 class VolumeImbalance(BaseIndicator):
     id = "volume_imbalance"
     name = "Volume Imbalance"
-    version = "1.0.0"
+    version = "1.1.0"
     description = "Body-to-body gap between two consecutive candles (distinct from FVG)."
     category = "imbalance"
     candle_priority = 42
@@ -66,11 +68,13 @@ class VolumeImbalance(BaseIndicator):
             elif bar.o < pc and bar.h >= pl and (pc - bar.o) >= minsize:
                 self._add("bearish", top=pc, bottom=bar.o, bar=bar)
         self._fill_check(bar)
+        self._extend_open(bar)
         self._prev = (bar.o, bar.h, bar.l, bar.c, bar.t)
 
     def _add(self, direction: str, top: float, bottom: float, bar: Bar) -> None:
         self._seq += 1
-        it = Imbalance(self._seq, direction, top, bottom, bar.t, available_at=bar.t)
+        it = Imbalance(self._seq, direction, top, bottom, bar.t, available_at=bar.t,
+                       end_time=bar.t)
         self.items.append(it)
         self.emit("volume_imbalance", bar, direction=direction, level=it.mid, imbalanceId=it.iid)
         self._draw(it)
@@ -83,20 +87,29 @@ class VolumeImbalance(BaseIndicator):
             if it.direction == "bullish" and price < it.bottom:
                 it.status = "filled"
                 it.filled_at = bar.t
+                it.end_time = bar.t
                 self._draw(it)
             elif it.direction == "bearish" and price > it.top:
                 it.status = "filled"
                 it.filled_at = bar.t
+                it.end_time = bar.t
+                self._draw(it)
+
+    def _extend_open(self, bar: Bar) -> None:
+        """Grow every still-active box by one closed candle (no chart-edge run-on)."""
+        for it in self.items:
+            if it.status == "active" and it.end_time != bar.t:
+                it.end_time = bar.t
                 self._draw(it)
 
     def _draw(self, it: Imbalance) -> None:
         col = self.params["bull_color"] if it.direction == "bullish" else self.params["bear_color"]
         wid = f"vi:{it.iid}"
         self.put_visual(self.make_visual(
-            "rectangle", wid, start=it.time, end=None, available_at=it.available_at,
+            "rectangle", wid, start=it.time, end=it.end_time, available_at=it.available_at,
             status="active" if it.status == "active" else "invalidated",
             top=it.top, bottom=it.bottom, direction=it.direction,
-            extendRight=it.status == "active",
+            extendRight=False,
             style={"fillColor": rgba(col, 0.18 if it.status == "active" else 0.05),
                    "borderColor": rgba(col, 0.55), "borderWidth": 1},
             label="VI",

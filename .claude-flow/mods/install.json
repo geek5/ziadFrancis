@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "installedAt": "2026-12-31T17:20:19.918Z",
+  "files": {
+    "/Users/abdallah/www/ziadFrancis/.claude/settings.json": {
+      "plugins": [
+        "ruflo-mods@ruflo",
+        "ruflo-swarm@ruflo",
+        "ruflo-console@ruflo",
+        "ruflo-protector@ruflo"
+      ],
+      "marketplace": true,
+      "env": true,
+      "claudeInstalled": []
+    }
+  }
+}

@@ -49,7 +49,9 @@ class ExecutionEngine:
 
         self.balance = float(self.cfg.initial_balance)
         self.equity = self.balance
-        self.position: Position | None = None
+        # several legs may be open at once (see ``max_open_positions``); the
+        # ``position`` property keeps the single-position API working.
+        self.positions: list[Position] = []
         self.pending: list[Order] = []
         self.orders: list[Order] = []
         self.trades: list[TradeRecord] = []
@@ -72,6 +74,11 @@ class ExecutionEngine:
         self.events: list[dict] = []
 
     # ── helpers ──────────────────────────────────────────────────────────
+    @property
+    def position(self) -> Position | None:
+        """First open position (compatibility with the single-leg API)."""
+        return self.positions[0] if self.positions else None
+
     def _tick(self, n: float) -> float:
         return n * self.tick
 
@@ -116,7 +123,8 @@ class ExecutionEngine:
         if rules.enabled and rules.max_position_size is not None:
             if order.qty > rules.max_position_size:
                 return f"position size {order.qty} > max {rules.max_position_size}"
-        if self.position is not None and not self.cfg.allow_pyramiding:
+        slots = int(self.cfg.max_open_positions or 1)
+        if not self.cfg.allow_pyramiding and len(self.positions) >= max(1, slots):
             return "position already open (pyramiding disabled)"
         if self.cfg.max_trades_per_day is not None and self.day_trades >= self.cfg.max_trades_per_day:
             return "max trades per day reached"
@@ -136,11 +144,12 @@ class ExecutionEngine:
                     if hasattr(o, k):
                         setattr(o, k, v)
                 return True
-        if self.position is not None and order_id == -1:
-            if "stop_loss" in changes:
-                self.position.stop_loss = changes["stop_loss"]
-            if "take_profit" in changes:
-                self.position.take_profit = changes["take_profit"]
+        if self.positions and order_id == -1:
+            for pos in self.positions:
+                if "stop_loss" in changes:
+                    pos.stop_loss = changes["stop_loss"]
+                if "take_profit" in changes:
+                    pos.take_profit = changes["take_profit"]
             return True
         return False
 
@@ -159,9 +168,11 @@ class ExecutionEngine:
 
     def flatten(self, reason: str = "flatten") -> None:
         self.cancel_all()
-        if self.position is not None and self.cur_bar is not None:
-            price = self._slip(self.cur_bar.c, -self.position.sign)
-            self._exit(self.position, price, self.cur_bar.t, reason, self.cur_bar.index)
+        if self.cur_bar is None:
+            return
+        for pos in list(self.positions):
+            price = self._slip(self.cur_bar.c, -pos.sign)
+            self._exit(pos, price, self.cur_bar.t, reason, self.cur_bar.index)
 
     # ── main loop entry point ────────────────────────────────────────────
     def process_bar(self, bar: Bar, tf_seconds: int = 0) -> None:
@@ -180,9 +191,9 @@ class ExecutionEngine:
             return
 
         self._fill_pending(bar)
-        if self.position is not None:
-            self._manage_position(bar, tf_seconds)
-        if (self.cfg.force_close_time and self.position is not None
+        for pos in list(self.positions):
+            self._manage_position(pos, bar, tf_seconds)
+        if (self.cfg.force_close_time and self.positions
                 and bar.t + self.tf_seconds >= self._force_close_ts(bar.t)):
             self.flatten("force_close")
         self._mark_equity(bar)
@@ -241,7 +252,7 @@ class ExecutionEngine:
             stop_loss=order.stop_loss, take_profit=take_profit,
             initial_stop=order.stop_loss, initial_qty=order.qty, meta=dict(order.meta),
         )
-        self.position = pos
+        self.positions.append(pos)
         self.day_trades += 1
         commission = self.commission * order.qty / 2
         self.balance -= commission
@@ -251,9 +262,7 @@ class ExecutionEngine:
                             "tag": order.tag})
 
     # ── position management ──────────────────────────────────────────────
-    def _manage_position(self, bar: Bar, tf_seconds: int) -> None:
-        pos = self.position
-        assert pos is not None
+    def _manage_position(self, pos: Position, bar: Bar, tf_seconds: int) -> None:
         sign = pos.sign
 
         # 1. excursions (measured on the raw bar, before exits)
@@ -313,13 +322,10 @@ class ExecutionEngine:
                             self._exit(pos, self._slip(level, -sign), bar.t,
                                        f"partial_{r_target}R", bar.index, qty=qty,
                                        keep_open=True)
-                            if self.position is None:
+                            if pos.qty <= 1e-9:
                                 return
 
         # 4. break-even / trailing
-        pos = self.position
-        if pos is None:
-            return
         if pos.initial_stop:
             risk = abs(pos.entry_price - pos.initial_stop)
             if risk > 0:
@@ -357,10 +363,9 @@ class ExecutionEngine:
         self.events.append({"type": "exit", "time": time, "price": price, "qty": qty,
                             "reason": reason, "points": points})
         if pos.qty > 1e-9:
-            if keep_open:
-                return
             return
-        self.position = None
+        if pos in self.positions:
+            self.positions.remove(pos)
         self._record_trade(pos, price, time, reason)
 
     def _record_trade(self, pos: Position, price: float, time: int, reason: str) -> None:
@@ -406,13 +411,14 @@ class ExecutionEngine:
     # ── equity / prop rules ──────────────────────────────────────────────
     def _mark_equity(self, bar: Bar) -> None:
         unrealized = 0.0
-        if self.position is not None:
-            unrealized = ((bar.c - self.position.entry_price) * self.position.sign
-                          * self.point_value * self.position.qty)
+        qty_open = 0.0
+        for pos in self.positions:
+            unrealized += ((bar.c - pos.entry_price) * pos.sign * self.point_value * pos.qty)
+            qty_open += pos.qty
         self.equity = self.balance + unrealized
         self.high_water = max(self.high_water, self.equity)
         self.max_drawdown_seen = max(self.max_drawdown_seen, self.high_water - self.equity)
-        self.equity_curve.append(EquityPoint(bar.t, self.equity, self.balance, self.position.qty if self.position else 0.0))
+        self.equity_curve.append(EquityPoint(bar.t, self.equity, self.balance, qty_open))
 
     def _check_prop_rules(self, bar: Bar) -> None:
         rules = self.cfg.prop_firm
@@ -456,6 +462,6 @@ class ExecutionEngine:
                 "takeProfit": p.take_profit}
 
     def finalize(self, last_bar: Bar | None = None, reason: str = "end_of_data") -> None:
-        if self.position is not None and last_bar is not None:
+        if self.positions and last_bar is not None:
             self.cur_bar = last_bar
             self.flatten(reason)

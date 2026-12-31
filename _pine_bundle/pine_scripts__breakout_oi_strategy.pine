@@ -1,0 +1,152 @@
+//@version=6
+strategy("Breakout + Open Interest — Scalping Futures Crypto", shorttitle = "BO OI Scalp", overlay = true,
+     initial_capital = 1000, currency = currency.USDT, commission_type = strategy.commission.percent, commission_value = 0.05,
+     slippage = 1, pyramiding = 0, calc_on_every_tick = false, process_orders_on_close = false, max_bars_back = 500,
+     margin_long = 1, margin_short = 1)
+// Marge de 1 % (levier jusqu'à 100×) : sinon TradingView refuse les ordres dont le notionnel dépasse le capital.
+// Le levier réellement utilisé est plafonné par le réglage « Levier max ».
+
+// ════════════════════════════════════════════════════════════════
+// PARAMÈTRES
+// ════════════════════════════════════════════════════════════════
+grpS = "Signal"
+chanLen   = input.int(20, "Canal de cassure (bougies)", minval = 2, group = grpS)
+useOi     = input.bool(true, "Filtre Open Interest", group = grpS)
+oiSymIn   = input.string("", "Symbole OI (vide = auto)", group = grpS, tooltip = "Auto : symbole du graphique + « _OI », ex. BINANCE:BTCUSDT.P_OI (graphique BINANCE:BTCUSDT.P)")
+oiLen     = input.int(10, "Moyenne de l'OI (périodes)", minval = 1, group = grpS)
+oiMode    = input.string("OI > moyenne", "Condition OI", options = ["OI > moyenne", "OI ≥ moyenne", "OI en hausse"], group = grpS, tooltip = "OI en hausse : OI actuel > OI d'il y a N périodes (N = moyenne de l'OI). « ≥ » laisse passer un OI resté plat (souvent mis à jour toutes les quelques minutes)")
+oiTfIn    = input.timeframe("", "Unité de temps de l'OI (vide = graphique)", group = grpS, tooltip = "Ex. 5 : l'OI et sa moyenne sont calculés en 5 min, même sur un graphique 1 min")
+showDiag  = input.bool(true, "Tableau de diagnostic", group = grpS)
+sideIn    = input.string("Les deux", "Sens", options = ["Les deux", "Long seulement", "Short seulement"], group = grpS)
+
+grpR = "Risque / Stop-Loss"
+slMode    = input.string("Canal", "Stop-loss initial", options = ["Canal", "ATR"], group = grpR, tooltip = "Canal : plus bas (long) / plus haut (short) des N dernières bougies. ATR : entrée ∓ k × ATR")
+atrLen    = input.int(14, "Longueur ATR", minval = 1, group = grpR)
+atrMult   = input.float(2.0, "Multiplicateur ATR", minval = 0.1, step = 0.1, group = grpR)
+riskPct   = input.float(1.0, "Risque par trade (% du capital)", minval = 0.1, maxval = 100, step = 0.1, group = grpR)
+maxLev    = input.float(20, "Levier max", minval = 1, step = 1, group = grpR, tooltip = "Plafonne le notionnel à capital × levier")
+minStopPct = input.float(0.0, "Stop min. (% du prix, 0 = aucun)", minval = 0, step = 0.1, group = grpR, tooltip = "Ignore les cassures dont le stop est trop serré : les frais (0,10 % aller-retour) y coûtent une trop grande part de R. Ex. stop 0,2 % → frais = 0,5 R")
+
+grpX = "Sortie"
+trailLen  = input.int(5, "Trailing : plus bas / plus haut des N bougies", minval = 1, group = grpX)
+trailR    = input.float(0.0, "Trailing actif à partir de +X R (0 = dès l'entrée)", minval = 0, step = 0.25, group = grpX)
+
+grpT = "Filtre horaire"
+useSess   = input.bool(false, "Limiter à une session", group = grpT)
+sess      = input.session("0800-2000", "Session", group = grpT)
+tz        = input.string("UTC", "Fuseau", group = grpT)
+
+// ════════════════════════════════════════════════════════════════
+// INDICATEURS
+// ════════════════════════════════════════════════════════════════
+// Canal des N bougies précédentes (la bougie courante est exclue : pas de repaint)
+float chanHi = ta.highest(high, chanLen)[1]
+float chanLo = ta.lowest(low, chanLen)[1]
+float atr    = ta.atr(atrLen)
+float trailL = ta.lowest(low, trailLen)
+float trailS = ta.highest(high, trailLen)
+// Extrêmes du canal bougie courante incluse (stop « Canal » posé à l'entrée)
+float slLo   = ta.lowest(low, chanLen)
+float slHi   = ta.highest(high, chanLen)
+
+// Open Interest (même unité de temps) et sa moyenne, calculées dans le contexte du symbole OI
+string oiSym = oiSymIn != "" ? oiSymIn : syminfo.prefix + ":" + syminfo.ticker + "_OI"
+string oiTf = oiTfIn == "" ? timeframe.period : oiTfIn
+[oi, oiMa, oiPast] = request.security(oiSym, oiTf, [close, ta.sma(close, oiLen), close[oiLen]], ignore_invalid_symbol = true)
+bool oiValid = not na(oi) and not na(oiMa)
+bool oiCond  = oiMode == "OI > moyenne" ? oi > oiMa : oiMode == "OI ≥ moyenne" ? oi >= oiMa : oi > oiPast
+bool oiOk    = not useOi or (oiValid and oiCond)
+
+bool inSess = not useSess or not na(time(timeframe.period, sess, tz))
+
+// ════════════════════════════════════════════════════════════════
+// LOGIQUE D'ENTRÉE (clôture au-delà du canal → ordre au marché à l'ouverture suivante)
+// ════════════════════════════════════════════════════════════════
+bool flat      = strategy.position_size == 0
+bool longSig   = sideIn != "Short seulement" and close > chanHi and oiOk and inSess
+bool shortSig  = sideIn != "Long seulement" and close < chanLo and oiOk and inSess
+
+// Taille : risque fixe en % du capital, plafonnée par le levier
+f_qty(float stopDist) =>
+    float q = strategy.equity * riskPct / 100 / stopDist
+    math.min(q, strategy.equity * maxLev / close)
+
+var float stopPx = na          // stop courant (initial puis trailing)
+var float riskPx = na          // distance entrée ↔ stop initial (pour le seuil en R)
+var float entryPx = na
+
+if flat and longSig
+    float sl = slMode == "Canal" ? slLo : close - atrMult * atr
+    float dist = close - sl
+    if dist > 0 and dist / close * 100 >= minStopPct
+        stopPx := sl
+        riskPx := dist
+        entryPx := close
+        strategy.entry("Long", strategy.long, qty = f_qty(dist))
+else if flat and shortSig
+    float sl = slMode == "Canal" ? slHi : close + atrMult * atr
+    float dist = sl - close
+    if dist > 0 and dist / close * 100 >= minStopPct
+        stopPx := sl
+        riskPx := dist
+        entryPx := close
+        strategy.entry("Short", strategy.short, qty = f_qty(dist))
+
+// ════════════════════════════════════════════════════════════════
+// GESTION DES STOPS : trailing sur les N dernières bougies, ne recule jamais
+// ════════════════════════════════════════════════════════════════
+if strategy.position_size > 0
+    entryPx := strategy.position_avg_price
+    bool trailOn = trailR == 0 or high - entryPx >= trailR * riskPx
+    if trailOn
+        stopPx := math.max(stopPx, trailL)
+else if strategy.position_size < 0
+    entryPx := strategy.position_avg_price
+    bool trailOn = trailR == 0 or entryPx - low >= trailR * riskPx
+    if trailOn
+        stopPx := math.min(stopPx, trailS)
+
+// ════════════════════════════════════════════════════════════════
+// SORTIES : uniquement par le stop (pas d'objectif de gain fixe)
+// ════════════════════════════════════════════════════════════════
+strategy.exit("Stop L", from_entry = "Long", stop = stopPx)
+strategy.exit("Stop S", from_entry = "Short", stop = stopPx)
+
+// ════════════════════════════════════════════════════════════════
+// AFFICHAGE
+// ════════════════════════════════════════════════════════════════
+plot(chanHi, "Haut du canal", color.new(color.teal, 40))
+plot(chanLo, "Bas du canal", color.new(color.red, 40))
+plot(strategy.position_size != 0 ? stopPx : na, "Stop", color.orange, 2, plot.style_linebr)
+bgcolor(useOi and not oiOk ? color.new(color.gray, 92) : na, title = "OI sous sa moyenne (filtre bloquant)")
+
+// ════════════════════════════════════════════════════════════════
+// DIAGNOSTIC : données OI disponibles et signaux bloqués par le filtre
+// ════════════════════════════════════════════════════════════════
+var int nBars = 0
+var int nOiValid = 0
+var int nOiOk = 0
+var int nBreak = 0
+var int nBlocked = 0
+nBars += 1
+nOiValid += oiValid ? 1 : 0
+nOiOk += oiValid and oiCond ? 1 : 0
+bool rawBreak = (sideIn != "Short seulement" and close > chanHi or sideIn != "Long seulement" and close < chanLo) and inSess
+nBreak += rawBreak ? 1 : 0
+nBlocked += rawBreak and not oiOk ? 1 : 0
+var table diag = table.new(position.bottom_right, 2, 7, bgcolor = color.new(color.black, 20), border_width = 1)
+if showDiag and barstate.islast
+    table.cell(diag, 0, 0, "Symbole OI", text_color = color.white, text_size = size.small)
+    table.cell(diag, 1, 0, oiSym + " (" + oiTf + ")", text_color = color.white, text_size = size.small)
+    table.cell(diag, 0, 1, "Bougies avec OI", text_color = color.white, text_size = size.small)
+    table.cell(diag, 1, 1, str.tostring(nOiValid * 100.0 / nBars, "0") + " %", text_color = nOiValid == 0 ? color.red : color.white, text_size = size.small)
+    table.cell(diag, 0, 2, "Condition OI vraie", text_color = color.white, text_size = size.small)
+    table.cell(diag, 1, 2, str.tostring(nOiOk * 100.0 / nBars, "0") + " %", text_color = color.white, text_size = size.small)
+    table.cell(diag, 0, 3, "Cassures du canal", text_color = color.white, text_size = size.small)
+    table.cell(diag, 1, 3, str.tostring(nBreak), text_color = color.white, text_size = size.small)
+    table.cell(diag, 0, 4, "… bloquées par l'OI", text_color = color.white, text_size = size.small)
+    table.cell(diag, 1, 4, str.tostring(nBlocked) + (nBreak > 0 ? "  (" + str.tostring(nBlocked * 100.0 / nBreak, "0") + " %)" : ""), text_color = color.orange, text_size = size.small)
+    table.cell(diag, 0, 5, "Trades", text_color = color.white, text_size = size.small)
+    table.cell(diag, 1, 5, str.tostring(strategy.closedtrades + strategy.opentrades), text_color = color.white, text_size = size.small)
+    table.cell(diag, 0, 6, "Bougies analysées", text_color = color.white, text_size = size.small)
+    table.cell(diag, 1, 6, str.tostring(nBars), text_color = color.white, text_size = size.small)

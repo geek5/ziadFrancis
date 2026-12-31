@@ -15,6 +15,8 @@ export interface VisualStyle {
   fillColor?: string;
   borderColor?: string;
   borderWidth?: number;
+  /** 'all' (default) or a combination of t/b/l/r, e.g. 'tb' for top+bottom only */
+  borderSides?: string;
   color?: string;
   lineWidth?: number;
   lineStyle?: number;
@@ -199,4 +201,6 @@ export interface BacktestSummary {
   profitFactor: number | null;
   maxDrawdown: number | null;
   meta: { bars?: number; trades?: number; cancelled?: boolean; durationSeconds?: number };
+  /** strategy parameters of the run (RR, swing length, ...) */
+  strategyParams?: Record<string, unknown>;
 }

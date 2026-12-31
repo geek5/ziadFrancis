@@ -15,13 +15,15 @@ final High (sell side of the upper level) or its final Low (buy side):
 setup.  The sweep timestamp is the open time of the bar that did it.  A bar that
 merely *touches* the level is not a sweep.
 
-**CHoCH** — the first candle *close* beyond the most recent confirmed swing
-point against the prevailing structure (see ``market_structure``).  A bullish
-CHoCH confirms a long, a bearish CHoCH confirms a short.
+**CHoCH** — the first candle *close* beyond the **protected level** of the
+current leg (see ``market_structure``, same rules as the reference *Structure
+BOS / CHoCH* script): ``close < prot`` while the structure is bullish,
+``close > prot`` while it is bearish.  A BOS never flips the trend, so it never
+confirms.  A bullish CHoCH confirms a long, a bearish CHoCH confirms a short.
 
-**Stop Loss** — the last relevant Lower Low preceding the CHoCH (the swing low
-that the bullish CHoCH broke away from) for longs, the last Higher High for
-shorts, plus an optional buffer in ticks.
+**Stop Loss** — the protected level the CHoCH created: the origin of the new
+leg (the lowest low reached since the bar the broken level was born on for a
+long, the highest high for a short), plus an optional buffer in ticks.
 
 **Entry** — market order placed when the CHoCH is confirmed; the execution
 engine fills it at the **open of the next candle**.
@@ -48,7 +50,7 @@ SESSION_KEYS = ["pre_market", "or_15", "or_30", "asia", "london", "ny_am"]
 class SessionLiquiditySweep(BaseStrategy):
     id = "session_liquidity"
     name = "Session Liquidity Sweep + CHoCH"
-    version = "1.0.0"
+    version = "1.1.0"
     description = ("Takes liquidity below/above a closed session extreme, waits for a "
                    "confirmed CHoCH (or CISD) and enters on the next candle open.")
 
@@ -70,6 +72,9 @@ class SessionLiquiditySweep(BaseStrategy):
                            "label": "Sessions to watch", "options": SESSION_KEYS},
         "swing_length": {"default": 5, "type": "number", "label": "Structure length",
                          "min": 2, "max": 50, "step": 1},
+        "structure_atr_filter": {"default": 0.0, "type": "number",
+                                 "label": "Structure ATR filter (0 = off)",
+                                 "min": 0.0, "max": 10.0, "step": 0.25},
         "confirmation": {"default": "choch", "type": "select", "label": "Confirmation",
                          "options": [["choch", "CHoCH"], ["cisd", "CISD"], ["either", "CHoCH or CISD"]]},
         "max_trades_per_session": {"default": 1, "type": "number", "label": "Max trades per session",
@@ -126,6 +131,8 @@ class SessionLiquiditySweep(BaseStrategy):
         assert ctx is not None
         ctx.indicator("structure").params["swing_length"] = int(self.params["swing_length"])
         ctx.indicator("structure").params["confirmation"] = self.params["confirmation"]
+        ctx.indicator("structure").params["atr_filter"] = float(
+            self.params.get("structure_atr_filter") or 0.0)
 
     # ── main loop ────────────────────────────────────────────────────────
     def on_bar(self, bar: Bar, ctx: StrategyContext) -> None:

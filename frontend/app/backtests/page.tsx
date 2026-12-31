@@ -7,6 +7,15 @@ import { api, qs } from '@/lib/api';
 import { fmtDateTime, fmtMoney, fmtPct } from '@/lib/time';
 import type { BacktestSummary, StrategyDescriptor } from '@/types';
 
+/** short "k v" summary of the run parameters (RR, swing length, …) */
+function paramsLabel(b: BacktestSummary): string {
+  const p = b.strategyParams || {};
+  const parts = Object.entries(p)
+    .filter(([, v]) => v !== null && v !== undefined && v !== '' && !Array.isArray(v))
+    .map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`);
+  return parts.length ? parts.join(' · ') : 'default';
+}
+
 interface JobInfo {
   id: string;
   status: string;
@@ -31,6 +40,17 @@ export default function BacktestsPage() {
   const [running, setRunning] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [infoId, setInfoId] = useState<string | null>(null);
+  const [copied, setCopied] = useState<string | null>(null);
+
+  const copyLink = (id: string) => {
+    navigator.clipboard?.writeText(`${window.location.origin}/trades?backtest=${id}`).then(
+      () => {
+        setCopied(id);
+        window.setTimeout(() => setCopied((c) => (c === id ? null : c)), 1500);
+      },
+      () => undefined,
+    );
+  };
 
   const descriptor = useMemo(
     () => strategies.find((s) => s.id === strategyId),
@@ -297,8 +317,13 @@ export default function BacktestsPage() {
           <tbody>
             {list.map((b) => (
               <tr key={b.id} className="border-b border-line/50 hover:bg-panel2/50">
-                <td className="px-3 py-1.5 font-mono text-[10px] text-muted">{fmtDateTime(b.createdAt)}</td>
-                <td className="px-3 py-1.5">{b.strategyId}</td>
+                <td className="px-3 py-1.5 font-mono text-[10px] text-muted">
+                  {fmtDateTime(b.createdAt)} · {b.id}
+                </td>
+                <td className="px-3 py-1.5">
+                  <div>{b.strategyId}</div>
+                  <div className="text-[10px] text-muted">{paramsLabel(b)}</div>
+                </td>
                 <td className="px-3 py-1.5 font-mono">{b.instrument} {b.timeframe}</td>
                 <td className="px-3 py-1.5 font-mono text-[10px] text-muted">
                   {b.start ? new Date(b.start * 1000).toISOString().slice(0, 10) : '—'} →{' '}
@@ -312,9 +337,19 @@ export default function BacktestsPage() {
                 <td className="px-3 py-1.5 text-right font-mono">{b.profitFactor?.toFixed(2) ?? '—'}</td>
                 <td className="px-3 py-1.5 text-right font-mono text-muted">{fmtMoney(b.maxDrawdown)}</td>
                 <td className="px-3 py-1.5 text-right whitespace-nowrap">
+                  <button
+                    className="btn mr-1 px-2 py-0.5 text-[10px]"
+                    onClick={() => copyLink(b.id)}
+                    title="Copier le lien de ce backtest"
+                  >
+                    {copied === b.id ? '✓ copié' : '🔗'}
+                  </button>
                   <button className="btn mr-1" onClick={() => setInfoId(b.id)} title="Backtest details">
                     ⓘ
                   </button>
+                  <Link href={`/trades?backtest=${b.id}`} className="btn mr-1">
+                    Trades
+                  </Link>
                   <Link href={`/backtests/${b.id}`} className="btn">
                     Open
                   </Link>

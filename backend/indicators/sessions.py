@@ -277,16 +277,26 @@ class TradingSessions(BaseIndicator):
 
     # ── drawing ──────────────────────────────────────────────────────────
     def _extend_to(self, inst: SessionInstance, side: str, level: float) -> int | None:
+        """Timestamp where the level line must stop.
+
+        A session level is only *live* while price has not reached it: the line
+        is drawn from the session end up to the **first contact** (a touch or a
+        sweep, whichever comes first) and then stops there.  A level that price
+        never reached keeps extending to the right (``None`` -> ``extendRight``).
+        """
         mode = self.defs[inst.name]["extend"]
         if mode == "none":
             return None
-        if mode == "hours":
-            return inst.end_ts + int(float(self.params["extend_hours"]) * 3600)
         hit = inst.high_swept_at if side == "high" else inst.low_swept_at
         touch = inst.high_touched_at if side == "high" else inst.low_touched_at
-        if mode == "sweep":
-            return hit
-        return touch
+        contacts = [t for t in (touch, hit) if t]
+        first_contact = min(contacts) if contacts else None
+        if mode == "hours":
+            limit = inst.end_ts + int(float(self.params["extend_hours"]) * 3600)
+            return min(limit, first_contact) if first_contact else limit
+        # "contact" and "sweep" both stop on first contact: once price trades at
+        # the level the liquidity is gone, whatever the mode says.
+        return first_contact
 
     def _draw(self, inst: SessionInstance, update_only: bool = False, final: bool = False) -> None:
         d = self.defs[inst.name]
@@ -351,6 +361,17 @@ class TradingSessions(BaseIndicator):
                 del self.visuals[vid]
 
     # ── strategy facing API ──────────────────────────────────────────────
+    def contains(self, ts: int, name: str) -> bool:
+        """True when the epoch timestamp ``ts`` falls inside session ``name``.
+
+        The minute table is built in New York time, so daylight saving is
+        handled exactly like the drawn session boxes.
+        """
+        if name not in self.defs:
+            return False
+        m = int(((ts + NY.offset(ts)) % 86400) // 60)
+        return name in self._containing[m]
+
     def instance(self, name: str) -> SessionInstance | None:
         """Latest instance of a session (may still be running)."""
         insts = self.by_name.get(name)

@@ -1,0 +1,311 @@
+//@version=6
+// Order blocks sur 3 unités de temps supérieures.
+// Logique de détection reprise de « Order Block Detector » © LuxAlgo (orderbloc.pine) :
+// pivot de volume + cassure de structure, mitigation par mèche ou clôture.
+// Licence : Attribution-NonCommercial-ShareAlike 4.0 International (CC BY-NC-SA 4.0) https://creativecommons.org/licenses/by-nc-sa/4.0/
+indicator("Order Blocks HTF ×3", shorttitle = "OB HTF x3", overlay = true, max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
+
+// ════════════════════════════════════════════════════════════════
+// INPUTS (mêmes options que l'indicateur LuxAlgo)
+// ════════════════════════════════════════════════════════════════
+length        = input.int(5, "Longueur du pivot de volume", minval = 1)
+
+bull_ext_last = input.int(3, "OB haussiers (nombre, couleur du mid)", minval = 1, inline = "bull")
+bull_avg_css  = input.color(color.new(#9598a1, 37), "", inline = "bull")
+
+bear_ext_last = input.int(3, "OB baissiers (nombre, couleur du mid)", minval = 1, inline = "bear")
+bear_avg_css  = input.color(color.new(#9598a1, 37), "", inline = "bear")
+
+showMid       = input.bool(true, "Afficher le mid (50 %) dans les OB", tooltip = "Ligne au milieu du rectangle (la « ligne moyenne » de LuxAlgo), aussi dans les OB mitigés")
+midHtfCol     = input.bool(true, "Mid de la couleur de l'unité de temps", tooltip = "Sinon : couleurs du mid choisies ci-dessus (gris par défaut)")
+line_style    = input.string("····", "Style du mid", options = ["⎯⎯⎯", "----", "····"])
+line_width    = input.int(1, "Épaisseur du mid", minval = 1)
+mitigation    = input.string("Wick", "Mitigation", options = ["Wick", "Close"], tooltip = "Wick : OB invalidé quand une mèche le traverse. Close : quand une clôture le traverse (sur l'unité de temps de l'OB)")
+
+grpH = "Unités de temps supérieures (fond / bordure haussier, puis baissier)"
+h1On   = input.bool(true, "", inline = "h1", group = grpH)
+h1Tf   = input.timeframe("60", "HTF 1", inline = "h1", group = grpH)
+h1BuBg = input.color(color.new(#169400, 80), "", inline = "h1", group = grpH)
+h1Bu   = input.color(#169400, "", inline = "h1", group = grpH)
+h1BeBg = input.color(color.new(#ff1100, 80), "", inline = "h1", group = grpH)
+h1Be   = input.color(#ff1100, "", inline = "h1", group = grpH)
+h2On   = input.bool(true, "", inline = "h2", group = grpH)
+h2Tf   = input.timeframe("240", "HTF 2", inline = "h2", group = grpH)
+h2BuBg = input.color(color.new(#00acc1, 80), "", inline = "h2", group = grpH)
+h2Bu   = input.color(#00acc1, "", inline = "h2", group = grpH)
+h2BeBg = input.color(color.new(#ff9800, 80), "", inline = "h2", group = grpH)
+h2Be   = input.color(#ff9800, "", inline = "h2", group = grpH)
+h3On   = input.bool(true, "", inline = "h3", group = grpH)
+h3Tf   = input.timeframe("D", "HTF 3", inline = "h3", group = grpH)
+h3BuBg = input.color(color.new(#2962ff, 80), "", inline = "h3", group = grpH)
+h3Bu   = input.color(#2962ff, "", inline = "h3", group = grpH)
+h3BeBg = input.color(color.new(#9c27b0, 80), "", inline = "h3", group = grpH)
+h3Be   = input.color(#9c27b0, "", inline = "h3", group = grpH)
+showTf  = input.bool(true, "Afficher l'unité de temps dans les OB", group = grpH)
+tfTxtSz = input.string("Petit", "Taille du texte", options = ["Minuscule", "Petit", "Normal"], group = grpH)
+borderW = input.bool(true, "Bordure plus épaisse pour les unités de temps plus hautes", group = grpH)
+
+grpV = "Validation"
+showVal  = input.bool(true, "Trait vertical au moment de la validation de l'OB", group = grpV, tooltip = "Clôture de la bougie HTF qui confirme le pivot de volume (l'OB n'existe qu'à partir de ce moment)")
+valStyle = input.string("----", "Style du trait", options = ["⎯⎯⎯", "----", "····"], group = grpV)
+valWidth = input.int(1, "Épaisseur du trait", minval = 1, group = grpV)
+
+grpM = "OB mitigés"
+showMit  = input.bool(false, "Afficher les OB déjà mitigés", group = grpM, tooltip = "L'OB s'arrête à la bougie où il a été mitigé, avec un fond plus clair et une bordure en pointillés")
+mitN     = input.int(5, "Nombre par unité de temps et par sens", minval = 1, maxval = 35, group = grpM)
+mitTrans = input.int(92, "Transparence du fond", minval = 0, maxval = 100, group = grpM)
+
+// ════════════════════════════════════════════════════════════════
+// FONCTIONS
+// ════════════════════════════════════════════════════════════════
+get_line_style(string style) =>
+    switch style
+        "⎯⎯⎯"  => line.style_solid
+        "----" => line.style_dashed
+        => line.style_dotted
+
+// Nom court de l'unité de temps (60 → 1H, 240 → 4H, D → D)
+f_tfName(string tf) =>
+    int sec = timeframe.in_seconds(tf)
+    sec < 3600 ? str.tostring(sec / 60) + "m" : sec < 86400 ? str.tostring(sec / 3600) + "H" : tf
+
+// Détection LuxAlgo, évaluée sur l'unité de temps supérieure.
+// Renvoie les valeurs de la dernière bougie HTF clôturée (pas de repaint).
+f_ob(int len, string mit) =>
+    float upper  = ta.highest(len)
+    float lower  = ta.lowest(len)
+    float lowC   = ta.lowest(close, len)
+    float highC  = ta.highest(close, len)
+    float tBull  = mit == "Close" ? lowC : lower
+    float tBear  = mit == "Close" ? highC : upper
+    var int os = 0
+    os := high[len] > upper ? 0 : low[len] < lower ? 1 : os
+    float phv    = ta.pivothigh(volume, len, len)
+    bool bullNew = not na(phv) and os == 1
+    bool bearNew = not na(phv) and os == 0
+    float bTop   = hl2[len]
+    float bBtm   = low[len]
+    float sTop   = high[len]
+    float sBtm   = hl2[len]
+    int   left   = time[len]
+    [bullNew[1], bearNew[1], bTop[1], bBtm[1], sTop[1], sBtm[1], left[1], tBull[1], tBear[1]]
+
+// ════════════════════════════════════════════════════════════════
+// TYPES
+// ════════════════════════════════════════════════════════════════
+type ObZone
+    float top
+    float btm
+    float avg
+    int   left
+    int   right = na     // heure de mitigation
+    int   conf  = na     // heure de validation (clôture de la bougie HTF qui confirme le pivot)
+
+type ObSet
+    string        name
+    int           width
+    array<ObZone> bull
+    array<ObZone> bear
+    array<box>    bullBox
+    array<line>   bullLvl
+    array<box>    bearBox
+    array<line>   bearLvl
+    array<ObZone> mitBull
+    array<ObZone> mitBear
+    array<box>    mitBullBox
+    array<box>    mitBearBox
+    array<line>   bullVal
+    array<line>   bearVal
+    array<line>   mitBullVal
+    array<line>   mitBearVal
+    array<line>   mitBullMid
+    array<line>   mitBearMid
+
+f_txtSize() =>
+    tfTxtSz == "Minuscule" ? size.tiny : tfTxtSz == "Normal" ? size.normal : size.small
+
+f_newSet(string tf, int width, color buBg, color bu, color beBg, color be) =>
+    ObSet s = ObSet.new(f_tfName(tf), width, array.new<ObZone>(), array.new<ObZone>(), array.new<box>(), array.new<line>(), array.new<box>(), array.new<line>(), array.new<ObZone>(), array.new<ObZone>(), array.new<box>(), array.new<box>(), array.new<line>(), array.new<line>(), array.new<line>(), array.new<line>(), array.new<line>(), array.new<line>())
+    for i = 0 to bull_ext_last - 1
+        s.bullBox.push(box.new(na, na, na, na, xloc = xloc.bar_time, extend = extend.right, bgcolor = buBg, border_color = color.new(bu, 70), border_width = width, text_color = color.new(bu, 20), text_size = f_txtSize(), text_halign = text.align_right, text_valign = text.align_center))
+        s.bullLvl.push(line.new(na, na, na, na, xloc = xloc.bar_time, extend = extend.right, color = midHtfCol ? color.new(bu, 30) : bull_avg_css, style = get_line_style(line_style), width = line_width))
+        s.bullVal.push(line.new(na, na, na, na, xloc = xloc.bar_time, color = bu, style = get_line_style(valStyle), width = valWidth))
+    for i = 0 to bear_ext_last - 1
+        s.bearBox.push(box.new(na, na, na, na, xloc = xloc.bar_time, extend = extend.right, bgcolor = beBg, border_color = color.new(be, 70), border_width = width, text_color = color.new(be, 20), text_size = f_txtSize(), text_halign = text.align_right, text_valign = text.align_center))
+        s.bearLvl.push(line.new(na, na, na, na, xloc = xloc.bar_time, extend = extend.right, color = midHtfCol ? color.new(be, 30) : bear_avg_css, style = get_line_style(line_style), width = line_width))
+        s.bearVal.push(line.new(na, na, na, na, xloc = xloc.bar_time, color = be, style = get_line_style(valStyle), width = valWidth))
+    // OB mitigés : boîtes fermées (de la formation à la mitigation), fond plus clair, bordure pointillée
+    if showMit
+        // tous les rectangles d'abord, puis les lignes : les traits restent au-dessus des rectangles qui se chevauchent
+        for i = 0 to mitN - 1
+            s.mitBullBox.push(box.new(na, na, na, na, xloc = xloc.bar_time, bgcolor = color.new(bu, mitTrans), border_color = color.new(bu, 60), border_style = line.style_dotted, text_color = color.new(bu, 40), text_size = f_txtSize(), text_halign = text.align_right, text_valign = text.align_center))
+            s.mitBearBox.push(box.new(na, na, na, na, xloc = xloc.bar_time, bgcolor = color.new(be, mitTrans), border_color = color.new(be, 60), border_style = line.style_dotted, text_color = color.new(be, 40), text_size = f_txtSize(), text_halign = text.align_right, text_valign = text.align_center))
+        for i = 0 to mitN - 1
+            s.mitBullVal.push(line.new(na, na, na, na, xloc = xloc.bar_time, color = color.new(bu, 15), style = get_line_style(valStyle), width = valWidth))
+            s.mitBearVal.push(line.new(na, na, na, na, xloc = xloc.bar_time, color = color.new(be, 15), style = get_line_style(valStyle), width = valWidth))
+            s.mitBullMid.push(line.new(na, na, na, na, xloc = xloc.bar_time, color = midHtfCol ? color.new(bu, 60) : bull_avg_css, style = get_line_style(line_style), width = line_width))
+            s.mitBearMid.push(line.new(na, na, na, na, xloc = xloc.bar_time, color = midHtfCol ? color.new(be, 60) : bear_avg_css, style = get_line_style(line_style), width = line_width))
+    s
+
+// Nouvelle bougie HTF clôturée : ajout des OB détectés puis retrait des OB mitigés (même ordre que LuxAlgo)
+method update(ObSet s, bool bullNew, bool bearNew, float bTop, float bBtm, float sTop, float sBtm, int left, float tBull, float tBear) =>
+    if bullNew
+        s.bull.unshift(ObZone.new(bTop, bBtm, math.avg(bTop, bBtm), left, na, time))
+    if bearNew
+        s.bear.unshift(ObZone.new(sTop, sBtm, math.avg(sTop, sBtm), left, na, time))
+    bool mitBull = false
+    bool mitBear = false
+    if s.bull.size() > 0
+        for i = s.bull.size() - 1 to 0
+            if tBull < s.bull.get(i).btm
+                ObZone z = s.bull.remove(i)
+                z.right := time
+                s.mitBull.unshift(z)
+                mitBull := true
+    if s.bear.size() > 0
+        for i = s.bear.size() - 1 to 0
+            if tBear > s.bear.get(i).top
+                ObZone z = s.bear.remove(i)
+                z.right := time
+                s.mitBear.unshift(z)
+                mitBear := true
+    // on ne garde qu'un historique limité d'OB actifs
+    while s.bull.size() > 50
+        s.bull.pop()
+    while s.bear.size() > 50
+        s.bear.pop()
+    while s.mitBull.size() > mitN
+        s.mitBull.pop()
+    while s.mitBear.size() > mitN
+        s.mitBear.pop()
+    [mitBull, mitBear]
+
+// Trait vertical de validation (masqué si désactivé ou si l'OB n'est pas affiché)
+f_setVal(line l, ObZone z, bool visible) =>
+    if visible and showVal and not na(z.conf)
+        // gardé à l'intérieur du rectangle si l'OB a été mitigé juste après sa validation
+        int xv = na(z.right) ? z.conf : math.max(z.left, math.min(z.conf, z.right - 1))
+        line.set_xy1(l, xv, z.top)
+        line.set_xy2(l, xv, z.btm)
+    else
+        line.set_xy1(l, na, na)
+        line.set_xy2(l, na, na)
+
+// OB mitigés : de la formation à la mitigation
+method drawMit(ObSet s, array<ObZone> zones, array<box> boxes, array<line> vals, array<line> mids, bool enabled) =>
+    for i = 0 to boxes.size() - 1
+        box  b = boxes.get(i)
+        line m = mids.get(i)
+        if enabled and i < zones.size()
+            ObZone z = zones.get(i)
+            box.set_lefttop(b, z.left, z.top)
+            box.set_rightbottom(b, z.right, z.btm)
+            box.set_text(b, showTf ? s.name : "")
+            f_setVal(vals.get(i), z, true)
+            line.set_xy1(m, z.left, showMid ? z.avg : na)
+            line.set_xy2(m, z.right, showMid ? z.avg : na)
+        else
+            box.set_lefttop(b, na, na)
+            box.set_rightbottom(b, na, na)
+            f_setVal(vals.get(i), ObZone.new(na, na, na, na), false)
+            line.set_xy1(m, na, na)
+            line.set_xy2(m, na, na)
+
+// Affichage des N derniers OB actifs (sur la dernière bougie)
+method draw(ObSet s, bool enabled) =>
+    if showMit
+        s.drawMit(s.mitBull, s.mitBullBox, s.mitBullVal, s.mitBullMid, enabled)
+        s.drawMit(s.mitBear, s.mitBearBox, s.mitBearVal, s.mitBearMid, enabled)
+    for i = 0 to s.bullBox.size() - 1
+        box  b = s.bullBox.get(i)
+        line l = s.bullLvl.get(i)
+        if enabled and i < s.bull.size()
+            ObZone z = s.bull.get(i)
+            box.set_lefttop(b, z.left, z.top)
+            box.set_rightbottom(b, z.left, z.btm)
+            box.set_text(b, showTf ? s.name : "")
+            line.set_xy1(l, z.left, showMid ? z.avg : na)
+            line.set_xy2(l, z.left + 1, showMid ? z.avg : na)
+            f_setVal(s.bullVal.get(i), z, true)
+        else
+            box.set_lefttop(b, na, na)
+            box.set_rightbottom(b, na, na)
+            line.set_xy1(l, na, na)
+            line.set_xy2(l, na, na)
+            f_setVal(s.bullVal.get(i), ObZone.new(na, na, na, na), false)
+    for i = 0 to s.bearBox.size() - 1
+        box  b = s.bearBox.get(i)
+        line l = s.bearLvl.get(i)
+        if enabled and i < s.bear.size()
+            ObZone z = s.bear.get(i)
+            box.set_lefttop(b, z.left, z.top)
+            box.set_rightbottom(b, z.left, z.btm)
+            box.set_text(b, showTf ? s.name : "")
+            line.set_xy1(l, z.left, showMid ? z.avg : na)
+            line.set_xy2(l, z.left + 1, showMid ? z.avg : na)
+            f_setVal(s.bearVal.get(i), z, true)
+        else
+            box.set_lefttop(b, na, na)
+            box.set_rightbottom(b, na, na)
+            line.set_xy1(l, na, na)
+            line.set_xy2(l, na, na)
+            f_setVal(s.bearVal.get(i), ObZone.new(na, na, na, na), false)
+
+// ════════════════════════════════════════════════════════════════
+// CALCUL SUR LES 3 UNITÉS DE TEMPS
+// ════════════════════════════════════════════════════════════════
+[b1, s1, b1T, b1B, s1T, s1B, l1, t1Bu, t1Be] = request.security(syminfo.tickerid, h1Tf, f_ob(length, mitigation), lookahead = barmerge.lookahead_on)
+[b2, s2, b2T, b2B, s2T, s2B, l2, t2Bu, t2Be] = request.security(syminfo.tickerid, h2Tf, f_ob(length, mitigation), lookahead = barmerge.lookahead_on)
+[b3, s3, b3T, b3B, s3T, s3B, l3, t3Bu, t3Be] = request.security(syminfo.tickerid, h3Tf, f_ob(length, mitigation), lookahead = barmerge.lookahead_on)
+
+// HTF valide : strictement supérieure à l'unité de temps du graphique
+int chartSec = timeframe.in_seconds()
+bool ok1 = h1On and timeframe.in_seconds(h1Tf) > chartSec
+bool ok2 = h2On and timeframe.in_seconds(h2Tf) > chartSec
+bool ok3 = h3On and timeframe.in_seconds(h3Tf) > chartSec
+
+var ObSet set1 = f_newSet(h1Tf, 1, h1BuBg, h1Bu, h1BeBg, h1Be)
+var ObSet set2 = f_newSet(h2Tf, borderW ? 2 : 1, h2BuBg, h2Bu, h2BeBg, h2Be)
+var ObSet set3 = f_newSet(h3Tf, borderW ? 3 : 1, h3BuBg, h3Bu, h3BeBg, h3Be)
+
+// Première bougie du graphique dans une nouvelle bougie HTF = la bougie HTF précédente vient de clôturer
+bool new1 = ta.change(time(h1Tf)) != 0
+bool new2 = ta.change(time(h2Tf)) != 0
+bool new3 = ta.change(time(h3Tf)) != 0
+
+bool formedBull = false
+bool formedBear = false
+bool mitigBull  = false
+bool mitigBear  = false
+
+if ok1 and new1
+    [mb, ms] = set1.update(b1, s1, b1T, b1B, s1T, s1B, l1, t1Bu, t1Be)
+    formedBull := formedBull or b1
+    formedBear := formedBear or s1
+    mitigBull  := mitigBull or mb
+    mitigBear  := mitigBear or ms
+if ok2 and new2
+    [mb, ms] = set2.update(b2, s2, b2T, b2B, s2T, s2B, l2, t2Bu, t2Be)
+    formedBull := formedBull or b2
+    formedBear := formedBear or s2
+    mitigBull  := mitigBull or mb
+    mitigBear  := mitigBear or ms
+if ok3 and new3
+    [mb, ms] = set3.update(b3, s3, b3T, b3B, s3T, s3B, l3, t3Bu, t3Be)
+    formedBull := formedBull or b3
+    formedBear := formedBear or s3
+    mitigBull  := mitigBull or mb
+    mitigBear  := mitigBear or ms
+
+if barstate.islast
+    set1.draw(ok1)
+    set2.draw(ok2)
+    set3.draw(ok3)
+
+// ════════════════════════════════════════════════════════════════
+// ALERTES
+// ════════════════════════════════════════════════════════════════
+alertcondition(formedBull, "OB HTF haussier formé", "Order block haussier HTF détecté")
+alertcondition(formedBear, "OB HTF baissier formé", "Order block baissier HTF détecté")
+alertcondition(mitigBull, "OB HTF haussier mitigé", "Order block haussier HTF mitigé")
+alertcondition(mitigBear, "OB HTF baissier mitigé", "Order block baissier HTF mitigé")

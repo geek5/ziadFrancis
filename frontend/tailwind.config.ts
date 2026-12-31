@@ -5,16 +5,19 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        base: '#0a0d12',
-        panel: '#11151d',
-        panel2: '#161b25',
-        line: '#1f2733',
-        muted: '#7c8798',
-        accent: '#3ddc97',
-        accent2: '#8b7cf6',
+        // light theme: white/very light surfaces, light borders, dark ink
+        base: '#f8fafc',
+        panel: '#ffffff',
+        panel2: '#f1f5f9',
+        line: '#e2e8f0',
+        muted: '#64748b',
+        ink: '#0f172a',
+        ink2: '#334155',
+        accent: '#059669',
+        accent2: '#7c3aed',
         bull: '#089981',
         bear: '#f23645',
-        warn: '#f0b90b',
+        warn: '#d97706',
       },
       fontFamily: {
         mono: ['ui-monospace', 'SFMono-Regular', 'Menlo', 'monospace'],

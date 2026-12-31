@@ -141,17 +141,43 @@ function drawBox(env: DrawEnv, v: Visual): void {
   if (style.borderColor) {
     ctx.strokeStyle = String(style.borderColor);
     ctx.lineWidth = Number(style.borderWidth ?? 1);
-    ctx.strokeRect(left + 0.5, top + 0.5, Math.max(1, right - left) - 1, Math.max(1, bottom - top) - 1);
+    ctx.setLineDash(dashFor(style.borderDash as number | undefined));
+    // borderSides: 'all' (default) or any combination of t/b/l/r, e.g. 'tb'
+    // draws only the two horizontal edges (compact FVG-style zones).
+    const sides = String(style.borderSides ?? 'all');
+    if (sides === 'all') {
+      ctx.strokeRect(left + 0.5, top + 0.5, Math.max(1, right - left) - 1, Math.max(1, bottom - top) - 1);
+    } else {
+      ctx.beginPath();
+      if (sides.includes('t')) {
+        ctx.moveTo(left, top + 0.5);
+        ctx.lineTo(right, top + 0.5);
+      }
+      if (sides.includes('b')) {
+        ctx.moveTo(left, bottom - 0.5);
+        ctx.lineTo(right, bottom - 0.5);
+      }
+      if (sides.includes('l')) {
+        ctx.moveTo(left + 0.5, top);
+        ctx.lineTo(left + 0.5, bottom);
+      }
+      if (sides.includes('r')) {
+        ctx.moveTo(right - 0.5, top);
+        ctx.lineTo(right - 0.5, bottom);
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
   }
   const text = (v.label ?? v.session ?? null) as string | null;
   if (text && right - left > 24 && !env.dense) {
-    ctx.fillStyle = style.borderColor ? String(style.borderColor) : '#9aa4b2';
+    ctx.fillStyle = style.borderColor ? String(style.borderColor) : '#475569';
     ctx.font = '10px ui-monospace, monospace';
     ctx.textBaseline = 'top';
     ctx.fillText(String(text), left + 4, top + 3);
   }
   if (v.status === 'provisional') {
-    ctx.strokeStyle = 'rgba(255,255,255,0.25)';
+    ctx.strokeStyle = 'rgba(15,23,42,0.25)';
     ctx.setLineDash([2, 4]);
     ctx.strokeRect(left + 0.5, top + 0.5, Math.max(1, right - left) - 1, Math.max(1, bottom - top) - 1);
   }
@@ -203,7 +229,7 @@ function drawVLine(env: DrawEnv, v: Visual): void {
   if (x === null) return;
   const style = v.style || {};
   ctx.save();
-  ctx.strokeStyle = String(style.color ?? 'rgba(255,255,255,0.3)');
+  ctx.strokeStyle = String(style.color ?? 'rgba(15,23,42,0.25)');
   ctx.setLineDash(dashFor(style.lineStyle as number | undefined));
   ctx.lineWidth = Number(style.lineWidth ?? 1);
   ctx.beginPath();
@@ -241,7 +267,7 @@ function drawTrendLine(env: DrawEnv, v: Visual): void {
     ctx.font = 'bold 10px ui-monospace, monospace';
     const w = ctx.measureText(String(text)).width;
     const midX = (x0 + x1) / 2;
-    ctx.fillStyle = 'rgba(10,13,18,0.85)';
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
     ctx.fillRect(midX - w / 2 - 3, y1 - 15, w + 6, 13);
     ctx.fillStyle = col;
     ctx.textAlign = 'center';
@@ -276,6 +302,22 @@ function drawPolyline(env: DrawEnv, v: Visual): void {
   ctx.restore();
 }
 
+// Visuals saved before the light theme still carry the old dark chip colours:
+// map them onto their light equivalents so old backtests stay readable.
+const LIGHT_FIX: Record<string, string> = {
+  'rgba(10,13,18,0.85)': 'rgba(255,255,255,0.90)',
+  'rgba(10,13,18,0.8)': 'rgba(255,255,255,0.88)',
+  '#7c8798': '#475569',
+  '#c8cdd6': '#334155',
+  '#e6ebf2': '#0f172a',
+};
+
+function lightColor(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined;
+  const s = String(value);
+  return LIGHT_FIX[s] ?? s;
+}
+
 function drawLabel(env: DrawEnv, v: Visual): void {
   const { ctx, coords } = env;
   const t = (v.startTime ?? v.time) as number | undefined;
@@ -288,16 +330,24 @@ function drawLabel(env: DrawEnv, v: Visual): void {
   if (y === null) return;
   const style = v.style || {};
   ctx.save();
-  ctx.font = `${Number(style.fontSize ?? 10)}px ui-monospace, monospace`;
+  const size = Number(style.fontSize ?? 10);
+  const weight = style.bold === false ? '' : 'bold ';
+  ctx.font = `${weight}${size}px ui-monospace, monospace`;
   const w = ctx.measureText(String(text)).width;
   const above = v.position !== 'below';
-  const boxY = above ? y - 16 : y + 4;
-  ctx.fillStyle = String(style.backgroundColor ?? 'rgba(10,13,18,0.8)');
-  ctx.fillRect(x - w / 2 - 3, boxY, w + 6, 13);
-  ctx.fillStyle = String(style.color ?? '#c8cdd6');
+  const h = size + 5;
+  const boxY = above ? y - h - 4 : y + 4;
+  ctx.fillStyle = lightColor(style.backgroundColor) ?? 'rgba(255,255,255,0.88)';
+  ctx.fillRect(x - w / 2 - 3, boxY, w + 6, h);
+  if (style.borderColor) {
+    ctx.strokeStyle = lightColor(style.borderColor) ?? String(style.borderColor);
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x - w / 2 - 2.5, boxY + 0.5, w + 5, h - 1);
+  }
+  ctx.fillStyle = lightColor(style.color) ?? '#334155';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(String(text), x, boxY + 7);
+  ctx.fillText(String(text), x, boxY + h / 2 + 0.5);
   ctx.restore();
 }
 
@@ -310,7 +360,7 @@ function drawMarker(env: DrawEnv, v: Visual): void {
   const y = coords.y(p);
   if (x === null || y === null) return;
   const style = v.style || {};
-  const col = String(style.color ?? '#f0b90b');
+  const col = lightColor(style.color) ?? '#b45309';
   const above = (v.position ?? 'aboveBar') === 'aboveBar';
   const dir = above ? -1 : 1;
   const size = 6;
@@ -396,7 +446,7 @@ function drawRiskReward(env: DrawEnv, v: Visual): void {
     }
   }
   ctx.setLineDash([]);
-  ctx.strokeStyle = 'rgba(255,255,255,0.5)';
+  ctx.strokeStyle = 'rgba(15,23,42,0.45)';
   ctx.beginPath();
   ctx.moveTo(left, yE + 0.5);
   ctx.lineTo(right, yE + 0.5);
@@ -497,17 +547,22 @@ export class OverlayPrimitive implements ISeriesPrimitive<Time> {
               dense: barSpacing < 4,
             };
             const show = this.options.show || {};
-            for (const v of this.visuals) {
-              if (v.type === 'candleColor') continue;
-              if (show[v.indicatorId] === false) continue;
-              if (!visible(v, env.now)) continue;
-              ctx.save();
-              try {
-                drawVisual(env, v);
-              } catch {
-                /* a malformed element must never break the chart */
+            const drawn = this.visuals.filter(
+              (v) => v.type !== 'candleColor' && show[v.indicatorId] !== false && visible(v, env.now),
+            );
+            // boxes, zones and lines first, then the text labels on top: a label
+            // must never be hidden behind an order block or a session box.
+            for (const pass of [false, true]) {
+              for (const v of drawn) {
+                if ((v.type === 'label') !== pass) continue;
+                ctx.save();
+                try {
+                  drawVisual(env, v);
+                } catch {
+                  /* a malformed element must never break the chart */
+                }
+                ctx.restore();
               }
-              ctx.restore();
             }
           });
         },

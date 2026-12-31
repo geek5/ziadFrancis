@@ -1,0 +1,182 @@
+//@version=6
+indicator("Sessions + RSI", shorttitle = "Session RSI", overlay = false, max_labels_count = 500)
+// RSI dans un panneau séparé, coloré par session (ASIA / LNDN / NYAM / NYL / NYPM).
+// Signaux : sortie de survente (long) / sortie de surachat (short), pris uniquement dans la fenêtre de trading.
+// Tableau : RSI max / min et nombre de signaux de chaque session (dernière occurrence de la session).
+
+// ════════════════════════════════════════════════════════════════
+// INPUTS — SESSIONS
+// ════════════════════════════════════════════════════════════════
+grpS = "Sessions"
+tz = input.string("America/New_York", "Fuseau horaire", group = grpS)
+
+s1On = input.bool(true, "", inline = "s1", group = grpS)
+s1C  = input.color(color.new(#7b86b0, 85), "", inline = "s1", group = grpS)
+s1N  = input.string("ASIA", "", inline = "s1", group = grpS)
+s1S  = input.session("2000-0000", "", inline = "s1", group = grpS)
+
+s2On = input.bool(true, "", inline = "s2", group = grpS)
+s2C  = input.color(color.new(#b07b86, 85), "", inline = "s2", group = grpS)
+s2N  = input.string("LNDN", "", inline = "s2", group = grpS)
+s2S  = input.session("0200-0500", "", inline = "s2", group = grpS)
+
+s3On = input.bool(true, "", inline = "s3", group = grpS)
+s3C  = input.color(color.new(#7b9a8a, 85), "", inline = "s3", group = grpS)
+s3N  = input.string("NYAM", "", inline = "s3", group = grpS)
+s3S  = input.session("0930-1030", "", inline = "s3", group = grpS)
+
+s4On = input.bool(true, "", inline = "s4", group = grpS)
+s4C  = input.color(color.new(#b09a7b, 85), "", inline = "s4", group = grpS)
+s4N  = input.string("NYL", "", inline = "s4", group = grpS)
+s4S  = input.session("1200-1300", "", inline = "s4", group = grpS)
+
+s5On = input.bool(true, "", inline = "s5", group = grpS)
+s5C  = input.color(color.new(#9a7bb0, 85), "", inline = "s5", group = grpS)
+s5N  = input.string("NYPM", "", inline = "s5", group = grpS)
+s5S  = input.session("1330-1600", "", inline = "s5", group = grpS)
+
+tradeSess = input.session("2000-1600", "Fenêtre des signaux", group = grpS, tooltip = "Signaux pris uniquement dans cette fenêtre (peut traverser minuit, ex: 2000-1600 = de ASIA à la fin de NYPM)")
+
+// ════════════════════════════════════════════════════════════════
+// INPUTS — RSI
+// ════════════════════════════════════════════════════════════════
+grpR = "RSI"
+src    = input.source(close, "Source", group = grpR)
+rsiLen = input.int(14, "Longueur", minval = 2, group = grpR)
+rsiOB  = input.float(70, "Surachat", minval = 50, maxval = 100, group = grpR)
+rsiOS  = input.float(30, "Survente", minval = 0, maxval = 50, group = grpR)
+maType = input.string("Aucune", "Moyenne du RSI", options = ["Aucune", "SMA", "EMA"], inline = "ma", group = grpR)
+maLen  = input.int(9, "", minval = 1, inline = "ma", group = grpR)
+sigMode = input.string("Les deux", "Signaux", options = ["Les deux", "Long seulement (sortie de survente)", "Short seulement (sortie de surachat)", "Aucun"], group = grpR)
+
+// ════════════════════════════════════════════════════════════════
+// INPUTS — AFFICHAGE
+// ════════════════════════════════════════════════════════════════
+grpA = "Affichage"
+showBg      = input.bool(true, "Fond coloré par session", group = grpA)
+colorBySess = input.bool(true, "RSI coloré par session (hors surachat / survente)", group = grpA)
+showNames   = input.bool(true, "Nom de la session à son ouverture", group = grpA)
+showSig     = input.bool(true, "Afficher les signaux", group = grpA)
+showTable   = input.bool(true, "Tableau des sessions", group = grpA)
+
+// ════════════════════════════════════════════════════════════════
+// CALCULS
+// ════════════════════════════════════════════════════════════════
+inSess(string s) =>
+    not na(time(timeframe.period, s, tz))
+
+bool in1 = s1On and inSess(s1S)
+bool in2 = s2On and inSess(s2S)
+bool in3 = s3On and inSess(s3S)
+bool in4 = s4On and inSess(s4S)
+bool in5 = s5On and inSess(s5S)
+bool inTrade = inSess(tradeSess)
+
+bool[]   ins   = array.from(in1, in2, in3, in4, in5)
+string[] names = array.from(s1N, s2N, s3N, s4N, s5N)
+color[]  cols  = array.from(s1C, s2C, s3C, s4C, s5C)
+bool[]   ons   = array.from(s1On, s2On, s3On, s4On, s5On)
+
+float r   = ta.rsi(src, rsiLen)
+float rMa = maType == "SMA" ? ta.sma(r, maLen) : maType == "EMA" ? ta.ema(r, maLen) : na
+
+// Session courante : la première active dans l'ordre 1 → 5
+int cur = -1
+for i = 0 to 4
+    if cur == -1 and ins.get(i)
+        cur := i
+
+// Signaux (calculés à chaque bougie, filtrés ensuite)
+bool xUp = ta.crossover(r, rsiOS)
+bool xDn = ta.crossunder(r, rsiOB)
+bool allowL = sigMode == "Les deux" or sigMode == "Long seulement (sortie de survente)"
+bool allowS = sigMode == "Les deux" or sigMode == "Short seulement (sortie de surachat)"
+bool longSig  = allowL and xUp and inTrade
+bool shortSig = allowS and xDn and inTrade
+
+// Stats par session : RSI max / min, signaux (réinitialisés à chaque ouverture)
+var float[] hiR    = array.new_float(5, na)
+var float[] loR    = array.new_float(5, na)
+var float[] openR  = array.new_float(5, na)
+var int[]   nL     = array.new_int(5, 0)
+var int[]   nS     = array.new_int(5, 0)
+var bool[]  prevIn = array.new_bool(5, false)
+
+for i = 0 to 4
+    bool on = ins.get(i)
+    if on and not prevIn.get(i)
+        hiR.set(i, r)
+        loR.set(i, r)
+        openR.set(i, r)
+        nL.set(i, 0)
+        nS.set(i, 0)
+        if showNames
+            label.new(bar_index, 100, names.get(i), style = label.style_label_down, color = color(na), textcolor = color.new(cols.get(i), 0), size = size.small)
+    else if on and not na(r)
+        hiR.set(i, na(hiR.get(i)) ? r : math.max(hiR.get(i), r))
+        loR.set(i, na(loR.get(i)) ? r : math.min(loR.get(i), r))
+        if na(openR.get(i))
+            openR.set(i, r)
+    if on and longSig
+        nL.set(i, nL.get(i) + 1)
+    if on and shortSig
+        nS.set(i, nS.get(i) + 1)
+    prevIn.set(i, on)
+
+// ════════════════════════════════════════════════════════════════
+// AFFICHAGE
+// ════════════════════════════════════════════════════════════════
+color baseCol = colorBySess and cur >= 0 ? color.new(cols.get(cur), 0) : #7e57c2
+color rsiCol  = r >= rsiOB ? color.red : r <= rsiOS ? color.teal : baseCol
+
+hOB  = hline(rsiOB, "Surachat", color = color.new(color.red, 50), linestyle = hline.style_dashed)
+hMid = hline(50, "Milieu", color = color.new(color.gray, 60), linestyle = hline.style_dotted)
+hOS  = hline(rsiOS, "Survente", color = color.new(color.teal, 50), linestyle = hline.style_dashed)
+fill(hOB, hOS, color = color.new(#7e57c2, 94), title = "Zone neutre")
+
+plot(r, "RSI", rsiCol, 2)
+plot(rMa, "Moyenne du RSI", color.orange, 1)
+bgcolor(showBg and cur >= 0 ? cols.get(cur) : na, title = "Fond de session")
+
+plotshape(showSig and longSig ? r : na, "Signal long", shape.triangleup, location.absolute, color.teal, size = size.tiny)
+plotshape(showSig and shortSig ? r : na, "Signal short", shape.triangledown, location.absolute, color.red, size = size.tiny)
+
+// ════════════════════════════════════════════════════════════════
+// TABLEAU
+// ════════════════════════════════════════════════════════════════
+var table tb = table.new(position.top_right, 6, 7, bgcolor = color.new(color.black, 20), border_width = 1)
+if showTable and barstate.islast
+    table.cell(tb, 0, 0, "Session", text_color = color.white, text_size = size.small)
+    table.cell(tb, 1, 0, "RSI ouv.", text_color = color.white, text_size = size.small)
+    table.cell(tb, 2, 0, "RSI max", text_color = color.white, text_size = size.small)
+    table.cell(tb, 3, 0, "RSI min", text_color = color.white, text_size = size.small)
+    table.cell(tb, 4, 0, "Long", text_color = color.white, text_size = size.small)
+    table.cell(tb, 5, 0, "Short", text_color = color.white, text_size = size.small)
+    for i = 0 to 4
+        int row = i + 1
+        if ons.get(i)
+            color bg = i == cur ? color.new(cols.get(i), 40) : color(na)
+            table.cell(tb, 0, row, names.get(i) + (i == cur ? " ●" : ""), text_color = color.new(cols.get(i), 0), text_size = size.small, bgcolor = bg)
+            table.cell(tb, 1, row, na(openR.get(i)) ? "-" : str.tostring(openR.get(i), "0.0"), text_color = color.white, text_size = size.small, bgcolor = bg)
+            table.cell(tb, 2, row, na(hiR.get(i)) ? "-" : str.tostring(hiR.get(i), "0.0"), text_color = hiR.get(i) >= rsiOB ? color.red : color.white, text_size = size.small, bgcolor = bg)
+            table.cell(tb, 3, row, na(loR.get(i)) ? "-" : str.tostring(loR.get(i), "0.0"), text_color = loR.get(i) <= rsiOS ? color.teal : color.white, text_size = size.small, bgcolor = bg)
+            table.cell(tb, 4, row, str.tostring(nL.get(i)), text_color = color.teal, text_size = size.small, bgcolor = bg)
+            table.cell(tb, 5, row, str.tostring(nS.get(i)), text_color = color.red, text_size = size.small, bgcolor = bg)
+        else
+            for c = 0 to 5
+                table.cell(tb, c, row, "")
+    table.cell(tb, 0, 6, "RSI actuel", text_color = color.white, text_size = size.small)
+    table.cell(tb, 1, 6, str.tostring(r, "0.0"), text_color = rsiCol, text_size = size.small)
+    table.cell(tb, 2, 6, inTrade ? "fenêtre ouverte" : "hors fenêtre", text_color = inTrade ? color.teal : color.gray, text_size = size.small)
+
+// ════════════════════════════════════════════════════════════════
+// ALERTES
+// ════════════════════════════════════════════════════════════════
+alertcondition(longSig, "RSI : sortie de survente", "RSI sort de la survente dans la fenêtre de trading")
+alertcondition(shortSig, "RSI : sortie de surachat", "RSI sort du surachat dans la fenêtre de trading")
+
+string sessName = cur >= 0 ? names.get(cur) : "hors session"
+if longSig
+    alert(syminfo.ticker + " — RSI sort de la survente (" + str.tostring(r, "0.0") + ") — " + sessName, alert.freq_once_per_bar_close)
+if shortSig
+    alert(syminfo.ticker + " — RSI sort du surachat (" + str.tostring(r, "0.0") + ") — " + sessName, alert.freq_once_per_bar_close)

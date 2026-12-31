@@ -47,7 +47,7 @@ function Row({ k, v }: { k: string; v: React.ReactNode }) {
   return (
     <tr className="border-b border-line/40">
       <td className="w-[46%] px-2 py-1 text-muted">{k}</td>
-      <td className="px-2 py-1 font-mono break-all text-slate-100">{v}</td>
+      <td className="px-2 py-1 font-mono break-all text-ink">{v}</td>
     </tr>
   );
 }

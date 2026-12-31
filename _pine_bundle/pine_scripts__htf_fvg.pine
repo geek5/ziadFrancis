@@ -1,0 +1,343 @@
+//@version=6
+// FVG (fair value gaps) sur 3 unités de temps supérieures.
+// FVG haussier : low > high[2] (zone high[2] → low) ; baissier : high < low[2] (zone high → low[2]).
+indicator("FVG HTF ×3", shorttitle = "FVG HTF x3", overlay = true, max_boxes_count = 500, max_lines_count = 500, max_labels_count = 500)
+
+// ════════════════════════════════════════════════════════════════
+// INPUTS
+// ════════════════════════════════════════════════════════════════
+bullN      = input.int(3, "FVG haussiers (nombre, couleur du mid)", minval = 1, maxval = 10, inline = "bull")
+bull_avg   = input.color(color.new(#9598a1, 37), "", inline = "bull")
+bearN      = input.int(3, "FVG baissiers (nombre, couleur du mid)", minval = 1, maxval = 10, inline = "bear")
+bear_avg   = input.color(color.new(#9598a1, 37), "", inline = "bear")
+minAtr     = input.float(0, "Taille min. (× ATR 14 de l'unité de temps, 0 = aucune)", minval = 0, step = 0.05)
+startAt    = input.string("1ère bougie", "Début du rectangle", options = ["1ère bougie", "Bougie centrale"])
+mitMode    = input.string("Comblé (mèche)", "Mitigation", options = ["Touché", "50 % comblé", "Comblé (mèche)", "Comblé (clôture)"], tooltip = "Touché : dès que le prix entre dans le FVG. 50 % : quand il atteint le mid. Comblé : quand une mèche / une clôture le traverse entièrement")
+mitSrc     = input.string("Bougie HTF clôturée", "Mitigation vérifiée sur", options = ["Bougie HTF clôturée", "Graphique (temps réel)"], tooltip = "Bougie HTF clôturée : un FVG 4H n'est mitigé qu'à la clôture d'une bougie 4H. Graphique : dès qu'une bougie du graphique remplit la condition")
+shrink     = input.bool(false, "Réduire le FVG à mesure qu'il se comble", tooltip = "La partie déjà traversée par le prix est retirée du rectangle (le mid reste celui du FVG d'origine)")
+mergeOn    = input.bool(false, "Combiner les FVG consécutifs", inline = "merge", tooltip = "Les FVG de même sens formés sur des bougies HTF qui se suivent (écart max ci-contre) et encore actifs sont fusionnés en une seule zone : du plus bas au plus haut, mid recalculé, début au 1er FVG. Le nombre de FVG fusionnés s'affiche (×2, ×3…)")
+mergeGap   = input.int(1, "écart max (bougies HTF)", minval = 1, maxval = 5, inline = "merge")
+
+showMid    = input.bool(true, "Afficher le mid (50 %) dans les FVG")
+midHtfCol  = input.bool(true, "Mid de la couleur de l'unité de temps", tooltip = "Sinon : couleurs du mid choisies ci-dessus (gris par défaut)")
+midStyle   = input.string("····", "Style du mid", options = ["⎯⎯⎯", "----", "····"])
+midWidth   = input.int(1, "Épaisseur du mid", minval = 1)
+
+grpH = "Unités de temps supérieures (fond / bordure haussier, puis baissier)"
+h1On   = input.bool(true, "", inline = "h1", group = grpH)
+h1Tf   = input.timeframe("60", "HTF 1", inline = "h1", group = grpH)
+h1BuBg = input.color(color.new(#169400, 80), "", inline = "h1", group = grpH)
+h1Bu   = input.color(#169400, "", inline = "h1", group = grpH)
+h1BeBg = input.color(color.new(#ff1100, 80), "", inline = "h1", group = grpH)
+h1Be   = input.color(#ff1100, "", inline = "h1", group = grpH)
+h2On   = input.bool(true, "", inline = "h2", group = grpH)
+h2Tf   = input.timeframe("240", "HTF 2", inline = "h2", group = grpH)
+h2BuBg = input.color(color.new(#00acc1, 80), "", inline = "h2", group = grpH)
+h2Bu   = input.color(#00acc1, "", inline = "h2", group = grpH)
+h2BeBg = input.color(color.new(#ff9800, 80), "", inline = "h2", group = grpH)
+h2Be   = input.color(#ff9800, "", inline = "h2", group = grpH)
+h3On   = input.bool(true, "", inline = "h3", group = grpH)
+h3Tf   = input.timeframe("D", "HTF 3", inline = "h3", group = grpH)
+h3BuBg = input.color(color.new(#2962ff, 80), "", inline = "h3", group = grpH)
+h3Bu   = input.color(#2962ff, "", inline = "h3", group = grpH)
+h3BeBg = input.color(color.new(#9c27b0, 80), "", inline = "h3", group = grpH)
+h3Be   = input.color(#9c27b0, "", inline = "h3", group = grpH)
+showTf  = input.bool(true, "Afficher l'unité de temps dans les FVG", group = grpH)
+lblPos  = input.string("Sur le trait de validation", "Position du label", options = ["Sur le trait de validation", "Dans le rectangle"], group = grpH, tooltip = "Sur le trait de validation : centré sur le trait, en haut pour les FVG baissiers et en bas pour les FVG haussiers. Dans le rectangle : à droite, au milieu")
+lblBg   = input.bool(false, "Label avec fond coloré", group = grpH)
+tfTxtSz = input.string("Petit", "Taille du texte", options = ["Minuscule", "Petit", "Normal"], group = grpH)
+borderW = input.bool(true, "Bordure plus épaisse pour les unités de temps plus hautes", group = grpH)
+
+grpV = "Validation"
+showVal  = input.bool(true, "Trait vertical au moment de la validation du FVG", group = grpV, tooltip = "Clôture de la 3ème bougie HTF : le FVG n'existe qu'à partir de ce moment")
+valStyle = input.string("----", "Style du trait", options = ["⎯⎯⎯", "----", "····"], group = grpV)
+valWidth = input.int(1, "Épaisseur du trait", minval = 1, group = grpV)
+
+grpM = "FVG mitigés"
+showMit  = input.bool(false, "Afficher les FVG déjà mitigés", group = grpM, tooltip = "Le FVG s'arrête à la bougie où il a été mitigé, avec un fond plus clair et une bordure en pointillés")
+mitN     = input.int(5, "Nombre par unité de temps et par sens", minval = 1, maxval = 30, group = grpM)
+mitTrans = input.int(92, "Transparence du fond", minval = 0, maxval = 100, group = grpM)
+
+// ════════════════════════════════════════════════════════════════
+// FONCTIONS
+// ════════════════════════════════════════════════════════════════
+f_style(string s) =>
+    switch s
+        "⎯⎯⎯"  => line.style_solid
+        "----" => line.style_dashed
+        => line.style_dotted
+
+// Nom court de l'unité de temps (60 → 1H, 240 → 4H, D → D)
+f_tfName(string tf) =>
+    int sec = timeframe.in_seconds(tf)
+    sec < 3600 ? str.tostring(sec / 60) + "m" : sec < 86400 ? str.tostring(sec / 3600) + "H" : tf
+
+f_txtSize() =>
+    tfTxtSz == "Minuscule" ? size.tiny : tfTxtSz == "Normal" ? size.normal : size.small
+
+// Détection évaluée sur l'unité de temps supérieure.
+// Renvoie les valeurs de la dernière bougie HTF clôturée (pas de repaint), y compris son high / low / close pour la mitigation.
+f_fvg(float kAtr) =>
+    float atr    = ta.atr(14)
+    bool bullNew = low > high[2] and (kAtr == 0 or low - high[2] >= kAtr * atr)
+    bool bearNew = high < low[2] and (kAtr == 0 or low[2] - high >= kAtr * atr)
+    float bTop   = low
+    float bBtm   = high[2]
+    float sTop   = low[2]
+    float sBtm   = high
+    int   t2     = time[2]
+    int   t1     = time[1]
+    [bullNew[1], bearNew[1], bTop[1], bBtm[1], sTop[1], sBtm[1], t2[1], t1[1], high[1], low[1], close[1]]
+
+// ════════════════════════════════════════════════════════════════
+// TYPES
+// ════════════════════════════════════════════════════════════════
+type Fvg
+    float top
+    float btm
+    float mid            // mid du FVG d'origine
+    int   left
+    int   right = na     // heure de mitigation
+    int   conf  = na     // heure de validation (clôture de la 3ème bougie)
+    int   k     = na     // n° de la bougie HTF qui a validé le dernier FVG de la zone
+    int   n     = 1      // nombre de FVG combinés
+
+type FvgSet
+    string      name
+    array<Fvg>  bull
+    array<Fvg>  bear
+    array<Fvg>  mitBull
+    array<Fvg>  mitBear
+    array<box>  bullBox
+    array<box>  bearBox
+    array<line> bullMid
+    array<line> bearMid
+    array<line> bullVal
+    array<line> bearVal
+    array<box>  mitBullBox
+    array<box>  mitBearBox
+    array<line> mitBullMid
+    array<line> mitBearMid
+    array<line> mitBullVal
+    array<line> mitBearVal
+    array<label> bullLbl
+    array<label> bearLbl
+    array<label> mitBullLbl
+    array<label> mitBearLbl
+    int         barN = 0     // compteur de bougies HTF clôturées
+
+// Label de l'unité de temps : au-dessus (baissier) / en dessous (haussier) du point visé, texte seul ou avec fond
+f_newLbl(color c, bool isBull, int fade) =>
+    label.new(na, na, "", xloc = xloc.bar_time, style = isBull ? label.style_label_up : label.style_label_down, color = lblBg ? color.new(c, math.min(20 + fade, 100)) : color.new(c, 100), textcolor = lblBg ? color.white : color.new(c, fade), size = f_txtSize())
+
+f_newSet(string tf, int width, color buBg, color bu, color beBg, color be) =>
+    FvgSet s = FvgSet.new(f_tfName(tf), array.new<Fvg>(), array.new<Fvg>(), array.new<Fvg>(), array.new<Fvg>(), array.new<box>(), array.new<box>(), array.new<line>(), array.new<line>(), array.new<line>(), array.new<line>(), array.new<box>(), array.new<box>(), array.new<line>(), array.new<line>(), array.new<line>(), array.new<line>(), array.new<label>(), array.new<label>(), array.new<label>(), array.new<label>())
+    for i = 0 to bullN - 1
+        s.bullLbl.push(f_newLbl(bu, true, 0))
+        s.bullBox.push(box.new(na, na, na, na, xloc = xloc.bar_time, extend = extend.right, bgcolor = buBg, border_color = color.new(bu, 70), border_width = width, text_color = color.new(bu, 20), text_size = f_txtSize(), text_halign = text.align_right, text_valign = text.align_center))
+        s.bullMid.push(line.new(na, na, na, na, xloc = xloc.bar_time, extend = extend.right, color = midHtfCol ? color.new(bu, 30) : bull_avg, style = f_style(midStyle), width = midWidth))
+        s.bullVal.push(line.new(na, na, na, na, xloc = xloc.bar_time, color = bu, style = f_style(valStyle), width = valWidth))
+    for i = 0 to bearN - 1
+        s.bearLbl.push(f_newLbl(be, false, 0))
+        s.bearBox.push(box.new(na, na, na, na, xloc = xloc.bar_time, extend = extend.right, bgcolor = beBg, border_color = color.new(be, 70), border_width = width, text_color = color.new(be, 20), text_size = f_txtSize(), text_halign = text.align_right, text_valign = text.align_center))
+        s.bearMid.push(line.new(na, na, na, na, xloc = xloc.bar_time, extend = extend.right, color = midHtfCol ? color.new(be, 30) : bear_avg, style = f_style(midStyle), width = midWidth))
+        s.bearVal.push(line.new(na, na, na, na, xloc = xloc.bar_time, color = be, style = f_style(valStyle), width = valWidth))
+    // FVG mitigés : rectangles fermés (de la formation à la mitigation), fond plus clair, bordure pointillée
+    if showMit
+        // tous les rectangles d'abord, puis les lignes : les traits restent au-dessus des rectangles qui se chevauchent
+        for i = 0 to mitN - 1
+            s.mitBullBox.push(box.new(na, na, na, na, xloc = xloc.bar_time, bgcolor = color.new(bu, mitTrans), border_color = color.new(bu, 60), border_style = line.style_dotted, text_color = color.new(bu, 40), text_size = f_txtSize(), text_halign = text.align_right, text_valign = text.align_center))
+            s.mitBearBox.push(box.new(na, na, na, na, xloc = xloc.bar_time, bgcolor = color.new(be, mitTrans), border_color = color.new(be, 60), border_style = line.style_dotted, text_color = color.new(be, 40), text_size = f_txtSize(), text_halign = text.align_right, text_valign = text.align_center))
+        for i = 0 to mitN - 1
+            s.mitBullLbl.push(f_newLbl(bu, true, 40))
+            s.mitBearLbl.push(f_newLbl(be, false, 40))
+            s.mitBullMid.push(line.new(na, na, na, na, xloc = xloc.bar_time, color = midHtfCol ? color.new(bu, 60) : bull_avg, style = f_style(midStyle), width = midWidth))
+            s.mitBearMid.push(line.new(na, na, na, na, xloc = xloc.bar_time, color = midHtfCol ? color.new(be, 60) : bear_avg, style = f_style(midStyle), width = midWidth))
+            s.mitBullVal.push(line.new(na, na, na, na, xloc = xloc.bar_time, color = color.new(bu, 15), style = f_style(valStyle), width = valWidth))
+            s.mitBearVal.push(line.new(na, na, na, na, xloc = xloc.bar_time, color = color.new(be, 15), style = f_style(valStyle), width = valWidth))
+    s
+
+// FVG haussier (support sous le prix) mitigé par la bougie hh / ll / cc ?
+f_bullMit(Fvg z, float ll, float cc) =>
+    mitMode == "Touché" ? ll <= z.top : mitMode == "50 % comblé" ? ll <= z.mid : mitMode == "Comblé (mèche)" ? ll <= z.btm : cc < z.btm
+
+f_bearMit(Fvg z, float hh, float cc) =>
+    mitMode == "Touché" ? hh >= z.btm : mitMode == "50 % comblé" ? hh >= z.mid : mitMode == "Comblé (mèche)" ? hh >= z.top : cc > z.top
+
+// Mitigation des FVG existants (puis ajout des nouveaux, pour qu'un FVG ne soit pas mitigé par sa propre bougie)
+method process(FvgSet s, bool isNew, bool bn, bool sn, float bTop, float bBtm, float sTop, float sBtm, int left, float hh, float ll, float cc) =>
+    bool mb = false
+    bool ms = false
+    bool onChart = mitSrc == "Graphique (temps réel)"
+    if onChart or isNew
+        float mh = onChart ? high : hh
+        float ml = onChart ? low : ll
+        float mc = onChart ? close : cc
+        if s.bull.size() > 0
+            for i = s.bull.size() - 1 to 0
+                Fvg z = s.bull.get(i)
+                if f_bullMit(z, ml, mc)
+                    s.bull.remove(i)
+                    z.right := time
+                    s.mitBull.unshift(z)
+                    mb := true
+                else if shrink and ml < z.top
+                    z.top := math.max(ml, z.btm)
+        if s.bear.size() > 0
+            for i = s.bear.size() - 1 to 0
+                Fvg z = s.bear.get(i)
+                if f_bearMit(z, mh, mc)
+                    s.bear.remove(i)
+                    z.right := time
+                    s.mitBear.unshift(z)
+                    ms := true
+                else if shrink and mh > z.btm
+                    z.btm := math.min(mh, z.top)
+    if isNew
+        s.barN := s.barN + 1
+    if isNew and bn
+        Fvg last = na
+        if s.bull.size() > 0
+            last := s.bull.first()
+        if mergeOn and not na(last) and s.barN - last.k <= mergeGap
+            // FVG consécutif : fusion avec la zone précédente encore active
+            last.top := math.max(last.top, bTop)
+            last.btm := math.min(last.btm, bBtm)
+            last.mid := math.avg(last.top, last.btm)
+            last.k   := s.barN
+            last.n   := last.n + 1
+        else
+            Fvg z = Fvg.new(bTop, bBtm, math.avg(bTop, bBtm), left, na, time)
+            z.k := s.barN
+            s.bull.unshift(z)
+    if isNew and sn
+        Fvg last = na
+        if s.bear.size() > 0
+            last := s.bear.first()
+        if mergeOn and not na(last) and s.barN - last.k <= mergeGap
+            last.top := math.max(last.top, sTop)
+            last.btm := math.min(last.btm, sBtm)
+            last.mid := math.avg(last.top, last.btm)
+            last.k   := s.barN
+            last.n   := last.n + 1
+        else
+            Fvg z = Fvg.new(sTop, sBtm, math.avg(sTop, sBtm), left, na, time)
+            z.k := s.barN
+            s.bear.unshift(z)
+    while s.bull.size() > 100
+        s.bull.pop()
+    while s.bear.size() > 100
+        s.bear.pop()
+    while s.mitBull.size() > mitN
+        s.mitBull.pop()
+    while s.mitBear.size() > mitN
+        s.mitBear.pop()
+    [isNew and bn, isNew and sn, mb, ms]
+
+// Positionne un rectangle + son mid + son trait de validation (ou les masque)
+f_place(box b, line m, line v, label lb, Fvg z, bool visible, bool closed, bool isBull, string name) =>
+    if visible
+        int r = closed ? z.right : z.left
+        string txt = name + (z.n > 1 ? " ×" + str.tostring(z.n) : "")
+        bool onVal = lblPos == "Sur le trait de validation"
+        box.set_lefttop(b, z.left, z.top)
+        box.set_rightbottom(b, r, z.btm)
+        box.set_text(b, showTf and not onVal ? txt : "")
+        line.set_xy1(m, z.left, showMid ? z.mid : na)
+        line.set_xy2(m, closed ? z.right : z.left + 1, showMid ? z.mid : na)
+        // trait de validation gardé à l'intérieur du rectangle (FVG mitigé juste après sa validation)
+        int xv = closed ? math.max(z.left, math.min(z.conf, z.right - 1)) : z.conf
+        line.set_xy1(v, showVal ? xv : na, z.top)
+        line.set_xy2(v, showVal ? xv : na, z.btm)
+        // label centré sur le trait : en bas pour un FVG haussier, en haut pour un baissier
+        if showTf and onVal
+            label.set_xy(lb, xv, isBull ? z.btm : z.top)
+            label.set_text(lb, txt)
+        else
+            label.set_xy(lb, na, na)
+            label.set_text(lb, "")
+    else
+        label.set_xy(lb, na, na)
+        label.set_text(lb, "")
+        box.set_lefttop(b, na, na)
+        box.set_rightbottom(b, na, na)
+        line.set_xy1(m, na, na)
+        line.set_xy2(m, na, na)
+        line.set_xy1(v, na, na)
+        line.set_xy2(v, na, na)
+
+f_drawList(array<Fvg> zones, array<box> boxes, array<line> mids, array<line> vals, array<label> lbls, bool enabled, bool closed, bool isBull, string name) =>
+    if boxes.size() > 0
+        for i = 0 to boxes.size() - 1
+            bool vis = enabled and i < zones.size()
+            Fvg z = Fvg.new(na, na, na, na)
+            if vis
+                z := zones.get(i)
+            f_place(boxes.get(i), mids.get(i), vals.get(i), lbls.get(i), z, vis, closed, isBull, name)
+
+method draw(FvgSet s, bool enabled) =>
+    f_drawList(s.bull, s.bullBox, s.bullMid, s.bullVal, s.bullLbl, enabled, false, true, s.name)
+    f_drawList(s.bear, s.bearBox, s.bearMid, s.bearVal, s.bearLbl, enabled, false, false, s.name)
+    if showMit
+        f_drawList(s.mitBull, s.mitBullBox, s.mitBullMid, s.mitBullVal, s.mitBullLbl, enabled, true, true, s.name)
+        f_drawList(s.mitBear, s.mitBearBox, s.mitBearMid, s.mitBearVal, s.mitBearLbl, enabled, true, false, s.name)
+
+// ════════════════════════════════════════════════════════════════
+// CALCUL SUR LES 3 UNITÉS DE TEMPS
+// ════════════════════════════════════════════════════════════════
+[b1, s1, b1T, b1B, s1T, s1B, l1a, l1b, hh1, ll1, cc1] = request.security(syminfo.tickerid, h1Tf, f_fvg(minAtr), lookahead = barmerge.lookahead_on)
+[b2, s2, b2T, b2B, s2T, s2B, l2a, l2b, hh2, ll2, cc2] = request.security(syminfo.tickerid, h2Tf, f_fvg(minAtr), lookahead = barmerge.lookahead_on)
+[b3, s3, b3T, b3B, s3T, s3B, l3a, l3b, hh3, ll3, cc3] = request.security(syminfo.tickerid, h3Tf, f_fvg(minAtr), lookahead = barmerge.lookahead_on)
+bool fromFirst = startAt == "1ère bougie"
+
+// HTF valide : strictement supérieure à l'unité de temps du graphique
+int  chartSec = timeframe.in_seconds()
+bool ok1 = h1On and timeframe.in_seconds(h1Tf) > chartSec
+bool ok2 = h2On and timeframe.in_seconds(h2Tf) > chartSec
+bool ok3 = h3On and timeframe.in_seconds(h3Tf) > chartSec
+
+var FvgSet set1 = f_newSet(h1Tf, 1, h1BuBg, h1Bu, h1BeBg, h1Be)
+var FvgSet set2 = f_newSet(h2Tf, borderW ? 2 : 1, h2BuBg, h2Bu, h2BeBg, h2Be)
+var FvgSet set3 = f_newSet(h3Tf, borderW ? 3 : 1, h3BuBg, h3Bu, h3BeBg, h3Be)
+
+// Première bougie du graphique dans une nouvelle bougie HTF = la bougie HTF précédente vient de clôturer
+bool new1 = ta.change(time(h1Tf)) != 0
+bool new2 = ta.change(time(h2Tf)) != 0
+bool new3 = ta.change(time(h3Tf)) != 0
+
+bool formedBull = false
+bool formedBear = false
+bool mitigBull  = false
+bool mitigBear  = false
+
+if ok1
+    [fb, fs, mb, ms] = set1.process(new1, b1, s1, b1T, b1B, s1T, s1B, fromFirst ? l1a : l1b, hh1, ll1, cc1)
+    formedBull := formedBull or fb
+    formedBear := formedBear or fs
+    mitigBull  := mitigBull or mb
+    mitigBear  := mitigBear or ms
+if ok2
+    [fb, fs, mb, ms] = set2.process(new2, b2, s2, b2T, b2B, s2T, s2B, fromFirst ? l2a : l2b, hh2, ll2, cc2)
+    formedBull := formedBull or fb
+    formedBear := formedBear or fs
+    mitigBull  := mitigBull or mb
+    mitigBear  := mitigBear or ms
+if ok3
+    [fb, fs, mb, ms] = set3.process(new3, b3, s3, b3T, b3B, s3T, s3B, fromFirst ? l3a : l3b, hh3, ll3, cc3)
+    formedBull := formedBull or fb
+    formedBear := formedBear or fs
+    mitigBull  := mitigBull or mb
+    mitigBear  := mitigBear or ms
+
+if barstate.islast
+    set1.draw(ok1)
+    set2.draw(ok2)
+    set3.draw(ok3)
+
+// ════════════════════════════════════════════════════════════════
+// ALERTES
+// ════════════════════════════════════════════════════════════════
+alertcondition(formedBull, "FVG HTF haussier formé", "FVG haussier HTF détecté")
+alertcondition(formedBear, "FVG HTF baissier formé", "FVG baissier HTF détecté")
+alertcondition(mitigBull, "FVG HTF haussier mitigé", "FVG haussier HTF mitigé")
+alertcondition(mitigBear, "FVG HTF baissier mitigé", "FVG baissier HTF mitigé")

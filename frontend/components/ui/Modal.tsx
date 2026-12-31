@@ -28,7 +28,7 @@ export default function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/60 p-6"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-900/30 p-6"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -42,7 +42,7 @@ export default function Modal({
       >
         <div className="flex items-start gap-3 border-b border-line px-4 py-3">
           <div className="min-w-0">
-            <div className="truncate text-[13px] text-slate-100">{title}</div>
+            <div className="truncate text-[13px] text-ink">{title}</div>
             {subtitle && <div className="mt-0.5 text-[11px] text-muted">{subtitle}</div>}
           </div>
           <button type="button" className="btn ml-auto" onClick={onClose} title="Close (Esc)">

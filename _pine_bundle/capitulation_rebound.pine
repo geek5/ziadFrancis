@@ -1,0 +1,98 @@
+//@version=6
+strategy("Rebond après capitulation (choc 1 min)", shorttitle = "Capitulation 1m", overlay = true,
+     initial_capital = 1000, currency = currency.USDT, commission_type = strategy.commission.percent, commission_value = 0.05,
+     slippage = 2, pyramiding = 0, process_orders_on_close = false, max_bars_back = 2000, margin_long = 1, margin_short = 1)
+// Long à l'ouverture de la minute qui suit un choc baissier extrême (rendement 1 min ≤ −k × volatilité 1 min des 24 h
+// précédentes), sortie après N minutes ou au stop catastrophe.
+// Recherche crypto_edge/shock_regime.py (BTC, ETH, SOL, XRP, DOGE, BNB, 2023-2026, frais 10 pb + 10 pb de glissement) :
+// k = 15, sortie 1 h, stop −3 % → +18 pb nets / trade, t = 2,2, positif avant et après oct. 2025 et sur les 6 paires (sans stop : +46 pb).
+// Le rebond se fait surtout dans les 15 premières minutes : à utiliser sur un graphique 1 minute uniquement.
+
+// ════════════════════════════════════════════════════════════════
+// PARAMÈTRES
+// ════════════════════════════════════════════════════════════════
+grpS = "Signal"
+zMin     = input.float(15, "Choc : rendement ≤ −k × volatilité (k)", minval = 3, step = 0.5, group = grpS, tooltip = "Volatilité = écart-type des rendements 1 min sur les 24 h précédentes. 15 = valeur testée")
+volLen   = input.int(1440, "Fenêtre de volatilité (minutes)", minval = 60, group = grpS)
+gapMin   = input.int(60, "Ignorer les chocs suivants pendant (minutes)", minval = 0, group = grpS, tooltip = "Seul le 1er choc d'une cascade donne un signal")
+allowShort = input.bool(false, "Aussi shorter après un choc haussier", group = grpS, tooltip = "Déconseillé : après un choc haussier le prix a tendance à continuer (short perdant en backtest)")
+
+grpX = "Sortie / risque"
+holdBars = input.int(60, "Sortie après N minutes", minval = 1, group = grpX, tooltip = "60 = 1 h (testé). 240 = 4 h : gain moyen plus grand mais plus variable")
+stopPct  = input.float(3.0, "Stop catastrophe (% sous l'entrée, 0 = aucun)", minval = 0, step = 0.5, group = grpX, tooltip = "−3 % testé. −2 % est trop serré (sort avant le rebond)")
+riskPct  = input.float(1.0, "Risque par trade (% du capital, calculé sur le stop)", minval = 0.1, step = 0.1, group = grpX)
+maxLev   = input.float(10, "Levier max", minval = 1, group = grpX)
+
+// ════════════════════════════════════════════════════════════════
+// INDICATEURS
+// ════════════════════════════════════════════════════════════════
+float ret = math.log(close / close[1])
+float vol = ta.stdev(ret, volLen)[1]                       // volatilité des 24 h précédentes (bougie courante exclue)
+float z   = vol > 0 ? ret / vol : na
+
+var int lastShock = -100000
+bool downShock = not na(z) and z <= -zMin and bar_index - lastShock > gapMin
+bool upShock   = not na(z) and z >= zMin and bar_index - lastShock > gapMin
+if (not na(z) and math.abs(z) >= zMin)
+    lastShock := bar_index
+
+// ════════════════════════════════════════════════════════════════
+// ENTRÉES (au marché, exécutées à l'ouverture de la minute suivante)
+// ════════════════════════════════════════════════════════════════
+f_qty() =>
+    float dist = stopPct > 0 ? close * stopPct / 100 : close * 0.03
+    math.min(strategy.equity * riskPct / 100 / dist, strategy.equity * maxLev / close)
+
+var int entryBar = na
+if strategy.position_size == 0 and downShock
+    strategy.entry("Rebond L", strategy.long, qty = f_qty())
+    alert("Capitulation : choc baissier z = " + str.tostring(z, "0.0") + " → long à l'ouverture suivante, sortie dans " + str.tostring(holdBars) + " min", alert.freq_once_per_bar_close)
+else if allowShort and strategy.position_size == 0 and upShock
+    strategy.entry("Rebond S", strategy.short, qty = f_qty())
+
+if strategy.position_size != 0 and na(entryBar)
+    entryBar := bar_index
+if strategy.position_size == 0
+    entryBar := na
+
+// ════════════════════════════════════════════════════════════════
+// SORTIES : stop catastrophe + sortie au bout de N minutes
+// ════════════════════════════════════════════════════════════════
+if strategy.position_size > 0 and stopPct > 0
+    strategy.exit("Stop L", from_entry = "Rebond L", stop = strategy.position_avg_price * (1 - stopPct / 100))
+if strategy.position_size < 0 and stopPct > 0
+    strategy.exit("Stop S", from_entry = "Rebond S", stop = strategy.position_avg_price * (1 + stopPct / 100))
+if strategy.position_size != 0 and not na(entryBar) and bar_index - entryBar >= holdBars - 1
+    strategy.close_all(comment = "Sortie " + str.tostring(holdBars) + " min")
+
+// ════════════════════════════════════════════════════════════════
+// AFFICHAGE
+// ════════════════════════════════════════════════════════════════
+plotshape(downShock, "Choc baissier", shape.triangleup, location.belowbar, color.teal, size = size.small, text = "capitulation")
+plotshape(upShock, "Choc haussier", shape.triangledown, location.abovebar, color.new(color.red, 40), size = size.tiny)
+
+// ════════════════════════════════════════════════════════════════
+// DIAGNOSTIC : historique chargé, choc le plus fort, nombre de signaux
+// ════════════════════════════════════════════════════════════════
+showDiag = input.bool(true, "Tableau de diagnostic", group = grpS)
+var float zLow = na
+var int   nShock = 0
+var int   lastSig = na
+var int   firstT = time
+if not na(z)
+    zLow := na(zLow) ? z : math.min(zLow, z)
+if downShock
+    nShock += 1
+    lastSig := time
+var table diag = table.new(position.top_right, 2, 5, bgcolor = color.new(color.black, 20), border_width = 1)
+if showDiag and barstate.islast
+    table.cell(diag, 0, 0, "Historique chargé", text_color = color.white, text_size = size.small)
+    table.cell(diag, 1, 0, str.tostring(bar_index + 1) + " min depuis le " + str.format_time(firstT, "dd/MM/yy"), text_color = color.white, text_size = size.small)
+    table.cell(diag, 0, 1, "Choc le plus fort (z min)", text_color = color.white, text_size = size.small)
+    table.cell(diag, 1, 1, str.tostring(zLow, "0.0") + " (seuil −" + str.tostring(zMin) + ")", text_color = zLow <= -zMin ? color.teal : color.orange, text_size = size.small)
+    table.cell(diag, 0, 2, "Signaux (chocs baissiers)", text_color = color.white, text_size = size.small)
+    table.cell(diag, 1, 2, str.tostring(nShock), text_color = color.white, text_size = size.small)
+    table.cell(diag, 0, 3, "Dernier signal", text_color = color.white, text_size = size.small)
+    table.cell(diag, 1, 3, na(lastSig) ? "aucun" : str.format_time(lastSig, "dd/MM/yy HH:mm"), text_color = color.white, text_size = size.small)
+    table.cell(diag, 0, 4, "Fréquence attendue", text_color = color.white, text_size = size.small)
+    table.cell(diag, 1, 4, "≈ 2-3 chocs / mois / paire", text_color = color.gray, text_size = size.small)

@@ -221,6 +221,14 @@ class _SingleInstrumentRun:
                                params=strategy.params)
         strategy.initialize(sctx)
 
+        # A strategy may push its own optimisable parameters into the indicators
+        # it declared (``ctx.indicator("structure").params[...] = ...``).  The
+        # indicators have already been initialised at that point, so they are
+        # reset once more here — before the first bar — for the new values to
+        # take effect.
+        for ind in indicator_map.values():
+            ind.initialize(ind.ctx)
+
         tf_seconds = tf_mod.seconds(base_tf)
         n = len(series)
         warm = min(max(0, req.warmup_bars), n)
@@ -298,9 +306,11 @@ class _SingleInstrumentRun:
         trades = [t.to_dict() for t in engine.trades]
         visuals: list[dict] = []
         if self.collect_visuals:
+            # the strategy's own annotations come first: when the result is
+            # capped on disk, the entries / stops / targets must survive
+            visuals.extend(sctx.annotations)
             for ind in indicator_map.values():
                 visuals.extend(ind.get_visuals())
-            visuals.extend(sctx.annotations)
         events = collected_events
 
         from ..results.statistics import compute_statistics
