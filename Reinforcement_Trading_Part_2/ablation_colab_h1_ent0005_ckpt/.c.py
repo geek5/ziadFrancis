@@ -1,0 +1,2 @@
+import subprocess
+print(subprocess.run("cd /content/p2/ablation; head -1 42.log | cut -c1-80; grep -a -m2 'PPO reg\\|Checkpoint metric' 42.log | cut -c1-70; grep -a -c Traceback 42.log; grep -a total_timesteps 42.log | tail -1; grep -a fps 42.log | tail -1; ps -eo args | grep -c '^/content/v/bin/python run_seed'; free -m | sed -n 2p",shell=True,capture_output=True,text=True,errors="replace").stdout)

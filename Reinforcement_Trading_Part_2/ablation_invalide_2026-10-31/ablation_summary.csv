@@ -1,0 +1,2 @@
+run,folds,test_return_mean,test_return_sum,folds_positive,test_pf_mean,test_sharpe_mean,test_avg_r,test_trades,val_return_mean
+price_action,3,-10.20130514210712,-30.60391542632136,0,0.861920409749659,-1.906511427981492,-0.043999908571585,1313.0,-0.34214929400107064

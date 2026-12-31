@@ -1,0 +1,2 @@
+import subprocess
+print(subprocess.run(["bash","-c",r"""cd /content/p2/ablation; date -u +%H:%M; ps -eo rss,args --sort=-rss | grep 'content/v/bin/python\|multiprocessing' | grep -v grep | head -6 | awk '{print int($1/1024)"Mo"}' | tr '\n' ' '; echo; free -m | sed -n 2p; L=all@M1.log; grep -a -E 'SLIDING|Fold 1/5' $L | cut -c1-100; grep -a -E 'fps|total_timesteps' $L | tail -2; grep -a -c Traceback $L; tail -1 $L | cut -c1-100"""],capture_output=True,text=True,errors="replace").stdout)

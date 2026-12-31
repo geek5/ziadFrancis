@@ -1,0 +1,38 @@
+# Env conda de la Part 1 (EURUSD, ancienne API gym + pandas_ta).
+#
+# Contrainte Mac Intel (x86_64) : PyTorch ne publie plus de roue macOS x86_64 après
+# torch 2.2.2, et cette roue est compilée pour numpy 1.x (avec numpy 2, torch.as_tensor
+# échoue : « Numpy is not available »). D'où :
+#   - torch==2.2.2 et numpy<2 ;
+#   - stable-baselines3 2.4.1 (dernière version qui accepte torch < 2.3 ; 2.5 exige torch>=2.3) ;
+#   - pandas_ta 0.4.x (PyPI) exige numpy>=2.2.6 → remplacé par le fork pandas-ta-openbb
+#     (même module `import pandas_ta`, compatible numpy 1.26) ;
+#   - pandas<3 (pandas 3 change le comportement copy-on-write / dtypes texte).
+# Les mêmes versions sont utilisées sous Linux et Mac Apple Silicon.
+#
+# Toute la pile numérique (numpy, pandas, scipy, matplotlib…) vient de pip et non de conda-forge :
+# la roue torch macOS x86_64 embarque son propre OpenMP (libiomp5), et le numpy/openblas de
+# conda-forge charge llvm-openmp (libomp) → deux runtimes OpenMP dans le même process →
+# « Segmentation fault: 11 » au lancement de train_agent.py.  conda ne fournit que Python + Jupyter.
+name: rl_part1
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - jupyter
+  - ipykernel
+  - nbconvert
+  - pip
+  - pip:
+      - numpy>=1.26,<2
+      - pandas>=2.2,<3
+      - scipy
+      - statsmodels
+      - matplotlib
+      - tensorboard
+      - pandas-ta-openbb==0.4.25
+      - gym==0.26.2
+      - gymnasium==1.0.0
+      - shimmy>=2.0
+      - stable-baselines3==2.4.1
+      - torch==2.2.2

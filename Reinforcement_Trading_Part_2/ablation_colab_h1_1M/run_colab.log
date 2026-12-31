@@ -1,0 +1,3 @@
+== base
+ run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean  vs_base_return
+base      3             -8.54           -25.62               0          0.87             -1.36       -0.07        925.0              0.1             0.0

@@ -1,0 +1,3 @@
+timesteps,train_eval_r,val_r,train_dd_pct,val_dd_pct,q_train,q_val,score,gap,eligible
+25000,-60.035,-25.904,28.438,17.831,-82.786,-40.169,-82.786,34.131,False
+50000,-8.693,5.4,9.093,7.378,-15.968,-0.503,-15.968,14.093,False

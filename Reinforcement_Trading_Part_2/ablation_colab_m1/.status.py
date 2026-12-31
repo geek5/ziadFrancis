@@ -1,0 +1,2 @@
+import subprocess
+print(subprocess.run(["bash","-c",r"""cd /content/p2/ablation; pgrep -fc 'bin/python ablation'; grep -a '^==' run_colab.log | tr '\n' ' '; echo; L=$(ls -t *.log | grep -v run_colab | head -1); echo $L; grep -a -E '^── Fold' $L | cut -c1-16 | tail -1; grep -a total_timesteps $L | tail -1; grep -a -c Traceback $L; free -g | sed -n 2p; tar czf /content/res.tgz --exclude='*.html' . ; ls -la /content/res.tgz"""],capture_output=True,text=True).stdout)

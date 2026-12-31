@@ -1,0 +1,13 @@
+== base@M1
+    run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+base@M1      5            -37.55          -187.76               0          0.84              -3.6       -0.11       4697.0           -34.22
+== all@M1
+    run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+base@M1      5            -37.55          -187.76               0          0.84              -3.6       -0.11       4697.0           -34.22
+== all@M1
+    run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+base@M1      5            -37.55          -187.76               0          0.84              -3.6       -0.11       4697.0           -34.22
+== all@M1
+    run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+ all@M1      5            -92.73          -463.66               0          0.73            -12.05       -0.19      15879.0           -94.04
+base@M1      5            -37.55          -187.76               0          0.84             -3.60       -0.11       4697.0           -34.22

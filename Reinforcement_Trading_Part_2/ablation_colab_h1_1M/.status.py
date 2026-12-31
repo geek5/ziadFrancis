@@ -1,0 +1,2 @@
+import subprocess
+print(subprocess.run(["bash","-c",r"""cd /content/p2/ablation; ps -eo args | grep -c '^/content/v/bin/python .*ablation'; grep -a -E 'Fold [0-9]/3' base.log | grep -ao 'Fold [0-9]/3' | tail -1; grep -a total_timesteps base.log | tail -1; grep -a -c Traceback base.log; free -g | sed -n 2p; tar czf /content/res.tgz --exclude='*.html' . ; ls -la /content/res.tgz"""],capture_output=True,text=True,errors="replace").stdout)

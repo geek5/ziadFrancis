@@ -1,0 +1,2 @@
+run,folds,test_return_mean,test_return_sum,folds_positive,test_pf_mean,test_sharpe_mean,test_avg_r,test_trades,val_return_mean,vs_base_return
+base,3,-8.539720197509515,-25.619160592528544,0,0.8717705473674946,-1.3649641201695362,-0.06515652506617817,925.0,0.09897087580810944,0.0

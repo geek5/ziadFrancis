@@ -1,0 +1,28 @@
+{
+  "slug": "ppo_H1_sl1-1.5-2_tp1-1.5-2-3_1000k_seed303",
+  "model_path": "ablation/303/ppo_H1_sl1-1.5-2_tp1-1.5-2-3_1000k_seed303.zip",
+  "vecnorm_path": "ablation/303/ppo_H1_sl1-1.5-2_tp1-1.5-2-3_1000k_seed303_vecnorm.pkl",
+  "decision_timeframe": "H1",
+  "sl_atr_multipliers": [
+    1.0,
+    1.5,
+    2.0
+  ],
+  "tp_r_multipliers": [
+    1.0,
+    1.5,
+    2.0,
+    3.0
+  ],
+  "total_timesteps": 1000000,
+  "train_episode_steps": 2048,
+  "seed": 303,
+  "dd_penalty": 0.8,
+  "checkpoint_metric": "realized_return",
+  "risk_fraction": 0.005,
+  "spread_price": 0.2,
+  "best_model_path": "ablation/303/best_model/best_model.zip",
+  "best_model_vecnorm_path": "ablation/303/best_model/best_model_vecnorm.pkl",
+  "promoted_from_fold": 3,
+  "gate_passed": false
+}

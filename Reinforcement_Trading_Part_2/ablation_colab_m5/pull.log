@@ -1,0 +1,321 @@
+Sat Oct 31 08:59:47 EDT 2026
+
+
+3
+== base@M5 
+base@M5.log
+0
+Mem:              12           1           6           0           5          11
+-rw-r--r-- 1 root root 485 Oct 31 12:59 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 09:19:54 EDT 2026
+
+
+3
+== base@M5 
+base@M5.log
+── Fold 2/5 
+|    total_timesteps      | 155648        |
+0
+Mem:              12           2           7           0           3          10
+-rw-r--r-- 1 root root 5171 Oct 31 13:20 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 09:40:02 EDT 2026
+
+
+3
+== base@M5 
+base@M5.log
+── Fold 4/5 
+|    total_timesteps      | 155648       |
+0
+Mem:              12           2           7           0           3          10
+-rw-r--r-- 1 root root 8476 Oct 31 13:40 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 10:00:07 EDT 2026
+
+
+3
+== base@M5 == context@M5 
+context@M5.log
+── Fold 1/5 
+|    total_timesteps      | 147456       |
+0
+Mem:              12           4           5           0           3           7
+-rw-r--r-- 1 root root 586324 Oct 31 14:00 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 10:20:11 EDT 2026
+
+
+3
+== base@M5 == context@M5 
+context@M5.log
+── Fold 3/5 
+|    total_timesteps      | 131072       |
+0
+Mem:              12           4           5           0           3           7
+-rw-r--r-- 1 root root 589710 Oct 31 14:20 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 10:40:16 EDT 2026
+
+
+3
+== base@M5 == context@M5 
+context@M5.log
+── Fold 5/5 
+|    total_timesteps      | 122880       |
+0
+Mem:              12           4           5           0           3           7
+-rw-r--r-- 1 root root 592914 Oct 31 14:40 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 11:00:21 EDT 2026
+
+
+3
+== base@M5 == context@M5 == session@M5 
+session@M5.log
+── Fold 2/5 
+|    total_timesteps      | 90112        |
+0
+Mem:              12           5           5           0           2           7
+-rw-r--r-- 1 root root 1193835 Oct 31 15:00 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 11:20:46 EDT 2026
+
+
+3
+== base@M5 == context@M5 == session@M5 
+session@M5.log
+── Fold 4/5 
+|    total_timesteps      | 81920         |
+0
+Mem:              12           5           5           0           2           7
+-rw-r--r-- 1 root root 1197612 Oct 31 15:20 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 11:39:02 EDT 2026
+
+
+3
+== base@M5 == context@M5 == session@M5 == all@M5 
+all@M5.log
+0
+Mem:              12           2           8           0           1          10
+-rw-r--r-- 1 root root 1758714 Oct 31 15:39 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 11:59:09 EDT 2026
+
+
+3
+== base@M5 == context@M5 == session@M5 == all@M5 
+all@M5.log
+── Fold 2/5 
+|    total_timesteps      | 147456        |
+0
+Mem:              12           6           5           0           1           6
+-rw-r--r-- 1 root root 1762303 Oct 31 15:59 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 12:19:16 EDT 2026
+
+
+3
+== base@M5 == context@M5 == session@M5 == all@M5 
+all@M5.log
+── Fold 4/5 
+|    total_timesteps      | 147456       |
+0
+Mem:              12           6           5           0           1           6
+-rw-r--r-- 1 root root 1766002 Oct 31 16:19 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 12:48:26 EDT 2026
+
+
+3
+== base@M5 == context@M5 == session@M5 == all@M5 == fvg == base@M15 
+base@M15.log
+── Fold 1/5 
+|    total_timesteps      | 122880        |
+0
+Mem:              12           3           7           0           1           9
+-rw-r--r-- 1 root root 2418242 Oct 31 16:48 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 13:08:45 EDT 2026
+
+
+3
+== base@M5 == context@M5 == session@M5 == all@M5 == fvg == base@M15 
+base@M15.log
+── Fold 5/5 
+|    total_timesteps      | 106496       |
+0
+Mem:              12           3           7           0           1           9
+-rw-r--r-- 1 root root 2424476 Oct 31 17:08 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 13:28:53 EDT 2026
+
+
+3
+== base@M5 == context@M5 == session@M5 == all@M5 == fvg == base@M15 == context@M15 
+context@M15.log
+── Fold 4/5 
+|    total_timesteps      | 73728         |
+0
+Mem:              12           3           7           0           1           9
+-rw-r--r-- 1 root root 2640174 Oct 31 17:28 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 13:49:01 EDT 2026
+
+
+3
+== base@M5 == context@M5 == session@M5 == all@M5 == fvg == base@M15 == context@M15 == session@M15 
+session@M15.log
+── Fold 3/5 
+|    total_timesteps      | 155648         |
+0
+Mem:              12           5           5           0           1           7
+-rw-r--r-- 1 root root 2884470 Oct 31 17:49 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 14:09:15 EDT 2026
+
+
+3
+== base@M5 == context@M5 == session@M5 == all@M5 == fvg == base@M15 == context@M15 == session@M15 == all@M15 
+all@M15.log
+── Fold 1/5 
+|    total_timesteps      | 106496        |
+0
+Mem:              12           4           7           0           1           8
+-rw-r--r-- 1 root root 3104827 Oct 31 18:09 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 14:29:22 EDT 2026
+
+
+3
+== base@M5 == context@M5 == session@M5 == all@M5 == fvg == base@M15 == context@M15 == session@M15 == all@M15 
+all@M15.log
+── Fold 5/5 
+|    total_timesteps      | 81920          |
+0
+Mem:              12           4           7           0           1           8
+-rw-r--r-- 1 root root 3110584 Oct 31 18:29 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+Sat Oct 31 14:49:30 EDT 2026
+
+
+1
+== base@M5 == context@M5 == session@M5 == all@M5 == fvg == base@M15 == context@M15 == session@M15 == all@M15 
+all@M15.log
+── Fold 5/5 
+|    total_timesteps      | 155648        |
+0
+Mem:              12           1          10           0           1          11
+-rw-r--r-- 1 root root 3336191 Oct 31 18:49 /content/res.tgz
+
+
+[colab] A new version of Colab CLI is available: 0.7.5 (current: 0.7.4)
+[colab] Run 'colab update' to update.
+[colab] To silence this check, set "enable_update_check": false in ~/.config/colab-cli/settings.json
+
+[colab] Downloaded '/content/res.tgz' to 'res.tgz.new'
+fini Sat Oct 31 14:49:37 EDT 2026

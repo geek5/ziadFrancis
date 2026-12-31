@@ -1,0 +1,1287 @@
+Dukascopy : 115 fichiers, 3,389,569 bougies M1 (2014-01-02 01:01:00+02:00 → 2023-08-01 03:00:00+03:00)
+  Holdout scellé : 2022-08-16 → 2023-08-01 (exclu du walk-forward glissant)
+========================================================================
+  SLIDING WALK-FORWARD — 3 folds  (train 5y → val 6m → test 6m, slide 12m)
+  150,000 steps/fold × 3 folds = ~450,000 env-steps total. envs=4.
+  Schedule (each row = retrain + 'live' test window):
+    fold  1: train 2014-01-16→2019-01-03 | val 2019-01-29→2019-07-16 | TEST 2019-07-29→2020-01-16 (2,780 bars)
+    fold  2: train 2015-01-16→2020-01-03 | val 2020-01-29→2020-07-16 | TEST 2020-07-29→2021-01-16 (2,764 bars)
+    fold  3: train 2016-01-18→2021-01-05 | val 2021-01-28→2021-07-16 | TEST 2021-07-29→2022-01-15 (2,767 bars)
+========================================================================
+
+── Fold 1/3  | train 29,438  val 2,730  test 2,780 bars  | TEST 2019-07-29→2020-01-16  → ablation/all/sliding/fold_1
+Device : cpu
+Training envs : 4 parallel (SubprocVecEnv, forkserver)
+Train-eval slice : 2,730 bars  2018-07-18 to 2019-01-03
+Val              : 2,730 bars  2019-01-29 to 2019-07-16
+Using cpu device
+PPO batch_size : 256  (buffer 8192 transitions per update)
+PPO reg        : lr=6e-05/linear  ent=0.03  epochs=5  target_kl=0.025  wd=1e-05  net=[128, 64]
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 2.05e+03 |
+|    ep_rew_mean     | -52.6    |
+| time/              |          |
+|    fps             | 1114     |
+|    iterations      | 1        |
+|    time_elapsed    | 7        |
+|    total_timesteps | 8192     |
+---------------------------------
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -39          |
+| time/                   |              |
+|    fps                  | 730          |
+|    iterations           | 2            |
+|    time_elapsed         | 22           |
+|    total_timesteps      | 16384        |
+| train/                  |              |
+|    approx_kl            | 0.0002968522 |
+|    clip_fraction        | 4.88e-05     |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | -0.594       |
+|    learning_rate        | 5.67e-05     |
+|    loss                 | -0.00283     |
+|    n_updates            | 5            |
+|    policy_gradient_loss | -0.00149     |
+|    value_loss           | 0.312        |
+------------------------------------------
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -44.2        |
+| time/                   |              |
+|    fps                  | 564          |
+|    iterations           | 3            |
+|    time_elapsed         | 43           |
+|    total_timesteps      | 24576        |
+| train/                  |              |
+|    approx_kl            | 0.0003198859 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | -0.0703      |
+|    learning_rate        | 5.34e-05     |
+|    loss                 | -0.021       |
+|    n_updates            | 10           |
+|    policy_gradient_loss | -0.00183     |
+|    value_loss           | 0.199        |
+------------------------------------------
+[   25,000]  train= -34.31/dd20.5%  val= -24.57/dd16.4%  score=  -50.70  (ineligible)
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -39           |
+| time/                   |               |
+|    fps                  | 427           |
+|    iterations           | 4             |
+|    time_elapsed         | 76            |
+|    total_timesteps      | 32768         |
+| train/                  |               |
+|    approx_kl            | 0.00027676753 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0392       |
+|    learning_rate        | 5.02e-05      |
+|    loss                 | -0.0255       |
+|    n_updates            | 15            |
+|    policy_gradient_loss | -0.0015       |
+|    value_loss           | 0.182         |
+-------------------------------------------
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -35.6        |
+| time/                   |              |
+|    fps                  | 465          |
+|    iterations           | 5            |
+|    time_elapsed         | 88           |
+|    total_timesteps      | 40960        |
+| train/                  |              |
+|    approx_kl            | 0.0002601227 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | -0.0232      |
+|    learning_rate        | 4.69e-05     |
+|    loss                 | -0.00794     |
+|    n_updates            | 20           |
+|    policy_gradient_loss | -0.00148     |
+|    value_loss           | 0.204        |
+------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -37.5         |
+| time/                   |               |
+|    fps                  | 502           |
+|    iterations           | 6             |
+|    time_elapsed         | 97            |
+|    total_timesteps      | 49152         |
+| train/                  |               |
+|    approx_kl            | 0.00013469455 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.091        |
+|    learning_rate        | 4.36e-05      |
+|    loss                 | -0.0348       |
+|    n_updates            | 25            |
+|    policy_gradient_loss | -0.00113      |
+|    value_loss           | 0.178         |
+-------------------------------------------
+[   50,000]  train= -45.85/dd25.8%  val= -22.32/dd14.5%  score=  -66.50  (ineligible)
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -35.1         |
+| time/                   |               |
+|    fps                  | 488           |
+|    iterations           | 7             |
+|    time_elapsed         | 117           |
+|    total_timesteps      | 57344         |
+| train/                  |               |
+|    approx_kl            | 0.00016557077 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0241       |
+|    learning_rate        | 4.03e-05      |
+|    loss                 | -0.0229       |
+|    n_updates            | 30            |
+|    policy_gradient_loss | -0.00127      |
+|    value_loss           | 0.194         |
+-------------------------------------------
+-----------------------------------------
+| rollout/                |             |
+|    ep_len_mean          | 2.05e+03    |
+|    ep_rew_mean          | -35.9       |
+| time/                   |             |
+|    fps                  | 521         |
+|    iterations           | 8           |
+|    time_elapsed         | 125         |
+|    total_timesteps      | 65536       |
+| train/                  |             |
+|    approx_kl            | 0.000146709 |
+|    clip_fraction        | 0           |
+|    clip_range           | 0.1         |
+|    entropy_loss         | -3.58       |
+|    explained_variance   | -0.0856     |
+|    learning_rate        | 3.71e-05    |
+|    loss                 | -0.0207     |
+|    n_updates            | 35          |
+|    policy_gradient_loss | -0.00113    |
+|    value_loss           | 0.194       |
+-----------------------------------------
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -35.9        |
+| time/                   |              |
+|    fps                  | 548          |
+|    iterations           | 9            |
+|    time_elapsed         | 134          |
+|    total_timesteps      | 73728        |
+| train/                  |              |
+|    approx_kl            | 0.0001395912 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | -0.0754      |
+|    learning_rate        | 3.38e-05     |
+|    loss                 | -0.00991     |
+|    n_updates            | 40           |
+|    policy_gradient_loss | -0.00111     |
+|    value_loss           | 0.194        |
+------------------------------------------
+[   75,000]  train= -33.28/dd20.6%  val= -16.41/dd16.5%  score=  -49.75  (ineligible)
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -37.3         |
+| time/                   |               |
+|    fps                  | 533           |
+|    iterations           | 10            |
+|    time_elapsed         | 153           |
+|    total_timesteps      | 81920         |
+| train/                  |               |
+|    approx_kl            | 0.00012369946 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0248       |
+|    learning_rate        | 3.05e-05      |
+|    loss                 | -0.00827      |
+|    n_updates            | 45            |
+|    policy_gradient_loss | -0.00114      |
+|    value_loss           | 0.191         |
+-------------------------------------------
+--------------------------------------------
+| rollout/                |                |
+|    ep_len_mean          | 2.05e+03       |
+|    ep_rew_mean          | -37.7          |
+| time/                   |                |
+|    fps                  | 554            |
+|    iterations           | 11             |
+|    time_elapsed         | 162            |
+|    total_timesteps      | 90112          |
+| train/                  |                |
+|    approx_kl            | 0.000106891166 |
+|    clip_fraction        | 0              |
+|    clip_range           | 0.1            |
+|    entropy_loss         | -3.58          |
+|    explained_variance   | -0.00597       |
+|    learning_rate        | 2.72e-05       |
+|    loss                 | -0.0131        |
+|    n_updates            | 50             |
+|    policy_gradient_loss | -0.00103       |
+|    value_loss           | 0.198          |
+--------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -38.2         |
+| time/                   |               |
+|    fps                  | 574           |
+|    iterations           | 12            |
+|    time_elapsed         | 171           |
+|    total_timesteps      | 98304         |
+| train/                  |               |
+|    approx_kl            | 6.5540495e-05 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0241       |
+|    learning_rate        | 2.4e-05       |
+|    loss                 | -0.0177       |
+|    n_updates            | 55            |
+|    policy_gradient_loss | -0.00083      |
+|    value_loss           | 0.187         |
+-------------------------------------------
+[  100,000]  train= -30.72/dd20.3%  val= -34.42/dd20.4%  score=  -50.73  (ineligible)
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -38.4         |
+| time/                   |               |
+|    fps                  | 559           |
+|    iterations           | 13            |
+|    time_elapsed         | 190           |
+|    total_timesteps      | 106496        |
+| train/                  |               |
+|    approx_kl            | 4.4287226e-05 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0217       |
+|    learning_rate        | 2.07e-05      |
+|    loss                 | -0.0234       |
+|    n_updates            | 60            |
+|    policy_gradient_loss | -0.000657     |
+|    value_loss           | 0.176         |
+-------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -37.8         |
+| time/                   |               |
+|    fps                  | 576           |
+|    iterations           | 14            |
+|    time_elapsed         | 199           |
+|    total_timesteps      | 114688        |
+| train/                  |               |
+|    approx_kl            | 3.3529854e-05 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0144       |
+|    learning_rate        | 1.74e-05      |
+|    loss                 | -0.0207       |
+|    n_updates            | 65            |
+|    policy_gradient_loss | -0.000515     |
+|    value_loss           | 0.172         |
+-------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -38.2         |
+| time/                   |               |
+|    fps                  | 591           |
+|    iterations           | 15            |
+|    time_elapsed         | 207           |
+|    total_timesteps      | 122880        |
+| train/                  |               |
+|    approx_kl            | 1.3785888e-05 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0318       |
+|    learning_rate        | 1.41e-05      |
+|    loss                 | -0.0346       |
+|    n_updates            | 70            |
+|    policy_gradient_loss | -0.000352     |
+|    value_loss           | 0.161         |
+-------------------------------------------
+[  125,000]  train= -41.10/dd24.0%  val= -32.62/dd19.9%  score=  -60.30  (ineligible)
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -38.3        |
+| time/                   |              |
+|    fps                  | 577          |
+|    iterations           | 16           |
+|    time_elapsed         | 227          |
+|    total_timesteps      | 131072       |
+| train/                  |              |
+|    approx_kl            | 9.893782e-06 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | 0.0279       |
+|    learning_rate        | 1.08e-05     |
+|    loss                 | 0.00499      |
+|    n_updates            | 75           |
+|    policy_gradient_loss | -0.00033     |
+|    value_loss           | 0.198        |
+------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -37.8         |
+| time/                   |               |
+|    fps                  | 591           |
+|    iterations           | 17            |
+|    time_elapsed         | 235           |
+|    total_timesteps      | 139264        |
+| train/                  |               |
+|    approx_kl            | 6.1872415e-06 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0237       |
+|    learning_rate        | 7.57e-06      |
+|    loss                 | -0.0102       |
+|    n_updates            | 80            |
+|    policy_gradient_loss | -0.000241     |
+|    value_loss           | 0.211         |
+-------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -37           |
+| time/                   |               |
+|    fps                  | 603           |
+|    iterations           | 18            |
+|    time_elapsed         | 244           |
+|    total_timesteps      | 147456        |
+| train/                  |               |
+|    approx_kl            | 2.1813394e-06 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | 0.0213        |
+|    learning_rate        | 4.29e-06      |
+|    loss                 | 0.00191       |
+|    n_updates            | 85            |
+|    policy_gradient_loss | -0.000145     |
+|    value_loss           | 0.202         |
+-------------------------------------------
+[  150,000]  train= -43.28/dd24.0%  val= -27.52/dd17.1%  score=  -62.46  (ineligible)
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -37.1        |
+| time/                   |              |
+|    fps                  | 588          |
+|    iterations           | 19           |
+|    time_elapsed         | 264          |
+|    total_timesteps      | 155648       |
+| train/                  |              |
+|    approx_kl            | 7.592462e-08 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | 0.0145       |
+|    learning_rate        | 1.02e-06     |
+|    loss                 | -0.00117     |
+|    n_updates            | 90           |
+|    policy_gradient_loss | -2.67e-05    |
+|    value_loss           | 0.201        |
+------------------------------------------
+Model      → ablation/all/sliding/fold_1/ppo_H1_sl1-1.5-2_tp1-1.5-2-3_150k_seed42.zip
+VecNorm    → ablation/all/sliding/fold_1/ppo_H1_sl1-1.5-2_tp1-1.5-2-3_150k_seed42_vecnorm.pkl
+Run info   → ablation/all/sliding/fold_1/run_info.json
+
+Running post-training evaluation (train / val / test) …
+
+Running post-training evaluation (train / val only; test remains sealed) â€¦
+  Train   trades=4761  final=$    7,906  return=-20.9%
+  Val     trades= 461  final=$    8,249  return=-17.5%
+
+Equity chart → ablation/all/sliding/fold_1/ppo_H1_sl1-1.5-2_tp1-1.5-2-3_150k_seed42_equity_insample_oos.html
+Test split remains sealed. Use final_holdout_eval.py when the model is frozen.
+   fold 1 TEST: return=-2.7%  PF=0.97  Sharpe=-0.32  trades=479.0
+
+── Fold 2/3  | train 29,354  val 2,751  test 2,764 bars  | TEST 2020-07-29→2021-01-16  → ablation/all/sliding/fold_2
+Device : cpu
+Training envs : 4 parallel (SubprocVecEnv, forkserver)
+Train-eval slice : 2,751 bars  2019-07-17 to 2020-01-03
+Val              : 2,751 bars  2020-01-29 to 2020-07-16
+Using cpu device
+PPO batch_size : 256  (buffer 8192 transitions per update)
+PPO reg        : lr=6e-05/linear  ent=0.03  epochs=5  target_kl=0.025  wd=1e-05  net=[128, 64]
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 2.05e+03 |
+|    ep_rew_mean     | -43.2    |
+| time/              |          |
+|    fps             | 1123     |
+|    iterations      | 1        |
+|    time_elapsed    | 7        |
+|    total_timesteps | 8192     |
+---------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -40.8         |
+| time/                   |               |
+|    fps                  | 1025          |
+|    iterations           | 2             |
+|    time_elapsed         | 15            |
+|    total_timesteps      | 16384         |
+| train/                  |               |
+|    approx_kl            | 0.00024777144 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.538        |
+|    learning_rate        | 5.67e-05      |
+|    loss                 | 0.0434        |
+|    n_updates            | 5             |
+|    policy_gradient_loss | -0.00174      |
+|    value_loss           | 0.369         |
+-------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -43.6         |
+| time/                   |               |
+|    fps                  | 977           |
+|    iterations           | 3             |
+|    time_elapsed         | 25            |
+|    total_timesteps      | 24576         |
+| train/                  |               |
+|    approx_kl            | 0.00031142822 |
+|    clip_fraction        | 0.000122      |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0798       |
+|    learning_rate        | 5.34e-05      |
+|    loss                 | -0.0282       |
+|    n_updates            | 10            |
+|    policy_gradient_loss | -0.00174      |
+|    value_loss           | 0.201         |
+-------------------------------------------
+[   25,000]  train= -26.28/dd21.2%  val= -26.74/dd17.4%  score=  -43.21  (ineligible)
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -44           |
+| time/                   |               |
+|    fps                  | 690           |
+|    iterations           | 4             |
+|    time_elapsed         | 47            |
+|    total_timesteps      | 32768         |
+| train/                  |               |
+|    approx_kl            | 0.00021989434 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.152        |
+|    learning_rate        | 5.02e-05      |
+|    loss                 | -0.0224       |
+|    n_updates            | 15            |
+|    policy_gradient_loss | -0.00152      |
+|    value_loss           | 0.216         |
+-------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -43.5         |
+| time/                   |               |
+|    fps                  | 725           |
+|    iterations           | 5             |
+|    time_elapsed         | 56            |
+|    total_timesteps      | 40960         |
+| train/                  |               |
+|    approx_kl            | 0.00020738706 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.117        |
+|    learning_rate        | 4.69e-05      |
+|    loss                 | -0.0215       |
+|    n_updates            | 20            |
+|    policy_gradient_loss | -0.00135      |
+|    value_loss           | 0.203         |
+-------------------------------------------
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -42.2        |
+| time/                   |              |
+|    fps                  | 755          |
+|    iterations           | 6            |
+|    time_elapsed         | 65           |
+|    total_timesteps      | 49152        |
+| train/                  |              |
+|    approx_kl            | 0.0001406339 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | -0.109       |
+|    learning_rate        | 4.36e-05     |
+|    loss                 | -0.0241      |
+|    n_updates            | 25           |
+|    policy_gradient_loss | -0.00122     |
+|    value_loss           | 0.196        |
+------------------------------------------
+[   50,000]  train= -22.09/dd15.7%  val= +12.56/dd 6.5%  score=  -34.68  (ineligible)
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -40.4         |
+| time/                   |               |
+|    fps                  | 679           |
+|    iterations           | 7             |
+|    time_elapsed         | 84            |
+|    total_timesteps      | 57344         |
+| train/                  |               |
+|    approx_kl            | 0.00015952883 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | 0.029         |
+|    learning_rate        | 4.03e-05      |
+|    loss                 | -0.00638      |
+|    n_updates            | 30            |
+|    policy_gradient_loss | -0.00124      |
+|    value_loss           | 0.209         |
+-------------------------------------------
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -40.4        |
+| time/                   |              |
+|    fps                  | 704          |
+|    iterations           | 8            |
+|    time_elapsed         | 93           |
+|    total_timesteps      | 65536        |
+| train/                  |              |
+|    approx_kl            | 7.796714e-05 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | 0.0292       |
+|    learning_rate        | 3.71e-05     |
+|    loss                 | -0.0146      |
+|    n_updates            | 35           |
+|    policy_gradient_loss | -0.000946    |
+|    value_loss           | 0.185        |
+------------------------------------------
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -42.4        |
+| time/                   |              |
+|    fps                  | 721          |
+|    iterations           | 9            |
+|    time_elapsed         | 102          |
+|    total_timesteps      | 73728        |
+| train/                  |              |
+|    approx_kl            | 0.0001155358 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | 0.0359       |
+|    learning_rate        | 3.38e-05     |
+|    loss                 | -0.0113      |
+|    n_updates            | 40           |
+|    policy_gradient_loss | -0.00102     |
+|    value_loss           | 0.191        |
+------------------------------------------
+[   75,000]  train= -23.49/dd15.4%  val= -15.52/dd15.1%  score=  -35.82  (ineligible)
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -42.2        |
+| time/                   |              |
+|    fps                  | 669          |
+|    iterations           | 10           |
+|    time_elapsed         | 122          |
+|    total_timesteps      | 81920        |
+| train/                  |              |
+|    approx_kl            | 8.140348e-05 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | 0.0969       |
+|    learning_rate        | 3.05e-05     |
+|    loss                 | -0.0245      |
+|    n_updates            | 45           |
+|    policy_gradient_loss | -0.000909    |
+|    value_loss           | 0.173        |
+------------------------------------------
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -40.5        |
+| time/                   |              |
+|    fps                  | 688          |
+|    iterations           | 11           |
+|    time_elapsed         | 130          |
+|    total_timesteps      | 90112        |
+| train/                  |              |
+|    approx_kl            | 7.427823e-05 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | 0.119        |
+|    learning_rate        | 2.72e-05     |
+|    loss                 | -0.0333      |
+|    n_updates            | 50           |
+|    policy_gradient_loss | -0.000837    |
+|    value_loss           | 0.162        |
+------------------------------------------
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -40.6        |
+| time/                   |              |
+|    fps                  | 702          |
+|    iterations           | 12           |
+|    time_elapsed         | 139          |
+|    total_timesteps      | 98304        |
+| train/                  |              |
+|    approx_kl            | 8.333524e-05 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | -0.00662     |
+|    learning_rate        | 2.4e-05      |
+|    loss                 | -0.0111      |
+|    n_updates            | 55           |
+|    policy_gradient_loss | -0.000951    |
+|    value_loss           | 0.191        |
+------------------------------------------
+[  100,000]  train= -24.49/dd19.0%  val=  -2.42/dd12.5%  score=  -39.67  (ineligible)
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -40.1         |
+| time/                   |               |
+|    fps                  | 665           |
+|    iterations           | 13            |
+|    time_elapsed         | 160           |
+|    total_timesteps      | 106496        |
+| train/                  |               |
+|    approx_kl            | 2.9782925e-05 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | 0.035         |
+|    learning_rate        | 2.07e-05      |
+|    loss                 | -0.0462       |
+|    n_updates            | 60            |
+|    policy_gradient_loss | -0.000531     |
+|    value_loss           | 0.176         |
+-------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -40.9         |
+| time/                   |               |
+|    fps                  | 680           |
+|    iterations           | 14            |
+|    time_elapsed         | 168           |
+|    total_timesteps      | 114688        |
+| train/                  |               |
+|    approx_kl            | 3.1902644e-05 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | 0.0161        |
+|    learning_rate        | 1.74e-05      |
+|    loss                 | -0.0173       |
+|    n_updates            | 65            |
+|    policy_gradient_loss | -0.000549     |
+|    value_loss           | 0.176         |
+-------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -41.1         |
+| time/                   |               |
+|    fps                  | 693           |
+|    iterations           | 15            |
+|    time_elapsed         | 177           |
+|    total_timesteps      | 122880        |
+| train/                  |               |
+|    approx_kl            | 2.2600514e-05 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | 0.0235        |
+|    learning_rate        | 1.41e-05      |
+|    loss                 | -0.0163       |
+|    n_updates            | 70            |
+|    policy_gradient_loss | -0.000509     |
+|    value_loss           | 0.178         |
+-------------------------------------------
+[  125,000]  train= -20.53/dd20.7%  val= -16.39/dd13.4%  score=  -37.11  (ineligible)
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -41           |
+| time/                   |               |
+|    fps                  | 664           |
+|    iterations           | 16            |
+|    time_elapsed         | 197           |
+|    total_timesteps      | 131072        |
+| train/                  |               |
+|    approx_kl            | 1.2172553e-05 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | 0.029         |
+|    learning_rate        | 1.08e-05      |
+|    loss                 | -0.0161       |
+|    n_updates            | 75            |
+|    policy_gradient_loss | -0.000354     |
+|    value_loss           | 0.178         |
+-------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -40.7         |
+| time/                   |               |
+|    fps                  | 676           |
+|    iterations           | 17            |
+|    time_elapsed         | 205           |
+|    total_timesteps      | 139264        |
+| train/                  |               |
+|    approx_kl            | 3.7816499e-06 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0205       |
+|    learning_rate        | 7.57e-06      |
+|    loss                 | -0.0123       |
+|    n_updates            | 80            |
+|    policy_gradient_loss | -0.000193     |
+|    value_loss           | 0.206         |
+-------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -40.2         |
+| time/                   |               |
+|    fps                  | 684           |
+|    iterations           | 18            |
+|    time_elapsed         | 215           |
+|    total_timesteps      | 147456        |
+| train/                  |               |
+|    approx_kl            | 1.8143037e-06 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0683       |
+|    learning_rate        | 4.29e-06      |
+|    loss                 | 0.000727      |
+|    n_updates            | 85            |
+|    policy_gradient_loss | -0.000129     |
+|    value_loss           | 0.189         |
+-------------------------------------------
+[  150,000]  train=  -9.46/dd18.3%  val= -19.20/dd14.8%  score=  -31.07  (ineligible)
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -40.9         |
+| time/                   |               |
+|    fps                  | 659           |
+|    iterations           | 19            |
+|    time_elapsed         | 236           |
+|    total_timesteps      | 155648        |
+| train/                  |               |
+|    approx_kl            | 8.8744855e-08 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0448       |
+|    learning_rate        | 1.02e-06      |
+|    loss                 | -0.02         |
+|    n_updates            | 90            |
+|    policy_gradient_loss | -3.12e-05     |
+|    value_loss           | 0.177         |
+-------------------------------------------
+Model      → ablation/all/sliding/fold_2/ppo_H1_sl1-1.5-2_tp1-1.5-2-3_150k_seed42.zip
+VecNorm    → ablation/all/sliding/fold_2/ppo_H1_sl1-1.5-2_tp1-1.5-2-3_150k_seed42_vecnorm.pkl
+Run info   → ablation/all/sliding/fold_2/run_info.json
+
+Running post-training evaluation (train / val / test) …
+
+Running post-training evaluation (train / val only; test remains sealed) â€¦
+  Train   trades=4966  final=$    5,539  return=-44.6%
+  Val     trades= 338  final=$    9,052  return=-9.5%
+
+Equity chart → ablation/all/sliding/fold_2/ppo_H1_sl1-1.5-2_tp1-1.5-2-3_150k_seed42_equity_insample_oos.html
+Test split remains sealed. Use final_holdout_eval.py when the model is frozen.
+   fold 2 TEST: return=-12.4%  PF=0.83  Sharpe=-2.15  trades=370.0
+
+── Fold 3/3  | train 29,339  val 2,740  test 2,767 bars  | TEST 2021-07-29→2022-01-15  → ablation/all/sliding/fold_3
+Device : cpu
+Training envs : 4 parallel (SubprocVecEnv, forkserver)
+Train-eval slice : 2,740 bars  2020-07-17 to 2021-01-05
+Val              : 2,740 bars  2021-01-28 to 2021-07-16
+Using cpu device
+PPO batch_size : 256  (buffer 8192 transitions per update)
+PPO reg        : lr=6e-05/linear  ent=0.03  epochs=5  target_kl=0.025  wd=1e-05  net=[128, 64]
+---------------------------------
+| rollout/           |          |
+|    ep_len_mean     | 2.05e+03 |
+|    ep_rew_mean     | -29.1    |
+| time/              |          |
+|    fps             | 1079     |
+|    iterations      | 1        |
+|    time_elapsed    | 7        |
+|    total_timesteps | 8192     |
+---------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -33.5         |
+| time/                   |               |
+|    fps                  | 886           |
+|    iterations           | 2             |
+|    time_elapsed         | 18            |
+|    total_timesteps      | 16384         |
+| train/                  |               |
+|    approx_kl            | 0.00018769044 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.738        |
+|    learning_rate        | 5.67e-05      |
+|    loss                 | 0.0238        |
+|    n_updates            | 5             |
+|    policy_gradient_loss | -0.0012       |
+|    value_loss           | 0.29          |
+-------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -35.6         |
+| time/                   |               |
+|    fps                  | 688           |
+|    iterations           | 3             |
+|    time_elapsed         | 35            |
+|    total_timesteps      | 24576         |
+| train/                  |               |
+|    approx_kl            | 0.00017830635 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.128        |
+|    learning_rate        | 5.34e-05      |
+|    loss                 | -0.0311       |
+|    n_updates            | 10            |
+|    policy_gradient_loss | -0.00139      |
+|    value_loss           | 0.182         |
+-------------------------------------------
+[   25,000]  train= -42.87/dd20.4%  val=  -8.45/dd13.1%  score=  -59.22  (ineligible)
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -38.7         |
+| time/                   |               |
+|    fps                  | 405           |
+|    iterations           | 4             |
+|    time_elapsed         | 80            |
+|    total_timesteps      | 32768         |
+| train/                  |               |
+|    approx_kl            | 0.00017587528 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.192        |
+|    learning_rate        | 5.02e-05      |
+|    loss                 | -0.031        |
+|    n_updates            | 15            |
+|    policy_gradient_loss | -0.00136      |
+|    value_loss           | 0.209         |
+-------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -43.1         |
+| time/                   |               |
+|    fps                  | 434           |
+|    iterations           | 5             |
+|    time_elapsed         | 94            |
+|    total_timesteps      | 40960         |
+| train/                  |               |
+|    approx_kl            | 0.00021440524 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.16         |
+|    learning_rate        | 4.69e-05      |
+|    loss                 | -0.0299       |
+|    n_updates            | 20            |
+|    policy_gradient_loss | -0.00139      |
+|    value_loss           | 0.185         |
+-------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -42.4         |
+| time/                   |               |
+|    fps                  | 466           |
+|    iterations           | 6             |
+|    time_elapsed         | 105           |
+|    total_timesteps      | 49152         |
+| train/                  |               |
+|    approx_kl            | 0.00018721956 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0618       |
+|    learning_rate        | 4.36e-05      |
+|    loss                 | -0.0242       |
+|    n_updates            | 25            |
+|    policy_gradient_loss | -0.00148      |
+|    value_loss           | 0.188         |
+-------------------------------------------
+[   50,000]  train= -45.54/dd22.0%  val= -25.66/dd17.5%  score=  -63.15  (ineligible)
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -42.3         |
+| time/                   |               |
+|    fps                  | 458           |
+|    iterations           | 7             |
+|    time_elapsed         | 124           |
+|    total_timesteps      | 57344         |
+| train/                  |               |
+|    approx_kl            | 0.00013409948 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | 0.0251        |
+|    learning_rate        | 4.03e-05      |
+|    loss                 | -0.00223      |
+|    n_updates            | 30            |
+|    policy_gradient_loss | -0.00116      |
+|    value_loss           | 0.194         |
+-------------------------------------------
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -40.7        |
+| time/                   |              |
+|    fps                  | 490          |
+|    iterations           | 8            |
+|    time_elapsed         | 133          |
+|    total_timesteps      | 65536        |
+| train/                  |              |
+|    approx_kl            | 0.0001254461 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | -0.00878     |
+|    learning_rate        | 3.71e-05     |
+|    loss                 | -0.0238      |
+|    n_updates            | 35           |
+|    policy_gradient_loss | -0.00118     |
+|    value_loss           | 0.196        |
+------------------------------------------
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -40          |
+| time/                   |              |
+|    fps                  | 519          |
+|    iterations           | 9            |
+|    time_elapsed         | 141          |
+|    total_timesteps      | 73728        |
+| train/                  |              |
+|    approx_kl            | 7.846721e-05 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | 0.0622       |
+|    learning_rate        | 3.38e-05     |
+|    loss                 | -0.0213      |
+|    n_updates            | 40           |
+|    policy_gradient_loss | -0.000859    |
+|    value_loss           | 0.174        |
+------------------------------------------
+[   75,000]  train= -41.14/dd20.5%  val= -11.32/dd13.0%  score=  -57.54  (ineligible)
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -39.3        |
+| time/                   |              |
+|    fps                  | 507          |
+|    iterations           | 10           |
+|    time_elapsed         | 161          |
+|    total_timesteps      | 81920        |
+| train/                  |              |
+|    approx_kl            | 7.303674e-05 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | -0.0552      |
+|    learning_rate        | 3.05e-05     |
+|    loss                 | -0.00791     |
+|    n_updates            | 45           |
+|    policy_gradient_loss | -0.000887    |
+|    value_loss           | 0.196        |
+------------------------------------------
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -39.6        |
+| time/                   |              |
+|    fps                  | 530          |
+|    iterations           | 11           |
+|    time_elapsed         | 169          |
+|    total_timesteps      | 90112        |
+| train/                  |              |
+|    approx_kl            | 4.346545e-05 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | -0.00217     |
+|    learning_rate        | 2.72e-05     |
+|    loss                 | -0.0152      |
+|    n_updates            | 50           |
+|    policy_gradient_loss | -0.000717    |
+|    value_loss           | 0.17         |
+------------------------------------------
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -40.5        |
+| time/                   |              |
+|    fps                  | 550          |
+|    iterations           | 12           |
+|    time_elapsed         | 178          |
+|    total_timesteps      | 98304        |
+| train/                  |              |
+|    approx_kl            | 5.787456e-05 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | -0.0606      |
+|    learning_rate        | 2.4e-05      |
+|    loss                 | -0.0232      |
+|    n_updates            | 55           |
+|    policy_gradient_loss | -0.00069     |
+|    value_loss           | 0.18         |
+------------------------------------------
+[  100,000]  train= -40.79/dd20.6%  val=  -9.72/dd10.9%  score=  -57.27  (ineligible)
+------------------------------------------
+| rollout/                |              |
+|    ep_len_mean          | 2.05e+03     |
+|    ep_rew_mean          | -39.6        |
+| time/                   |              |
+|    fps                  | 535          |
+|    iterations           | 13           |
+|    time_elapsed         | 199          |
+|    total_timesteps      | 106496       |
+| train/                  |              |
+|    approx_kl            | 4.086019e-05 |
+|    clip_fraction        | 0            |
+|    clip_range           | 0.1          |
+|    entropy_loss         | -3.58        |
+|    explained_variance   | 0.0164       |
+|    learning_rate        | 2.07e-05     |
+|    loss                 | -0.0251      |
+|    n_updates            | 60           |
+|    policy_gradient_loss | -0.000621    |
+|    value_loss           | 0.173        |
+------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -40.8         |
+| time/                   |               |
+|    fps                  | 552           |
+|    iterations           | 14            |
+|    time_elapsed         | 207           |
+|    total_timesteps      | 114688        |
+| train/                  |               |
+|    approx_kl            | 2.3979781e-05 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | 0.0705        |
+|    learning_rate        | 1.74e-05      |
+|    loss                 | -0.0223       |
+|    n_updates            | 65            |
+|    policy_gradient_loss | -0.000527     |
+|    value_loss           | 0.17          |
+-------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -41.4         |
+| time/                   |               |
+|    fps                  | 562           |
+|    iterations           | 15            |
+|    time_elapsed         | 218           |
+|    total_timesteps      | 122880        |
+| train/                  |               |
+|    approx_kl            | 2.2278567e-05 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0157       |
+|    learning_rate        | 1.41e-05      |
+|    loss                 | -0.0122       |
+|    n_updates            | 70            |
+|    policy_gradient_loss | -0.000464     |
+|    value_loss           | 0.199         |
+-------------------------------------------
+[  125,000]  train= -42.67/dd21.2%  val= -29.85/dd19.6%  score=  -59.63  (ineligible)
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -42.4         |
+| time/                   |               |
+|    fps                  | 560           |
+|    iterations           | 16            |
+|    time_elapsed         | 234           |
+|    total_timesteps      | 131072        |
+| train/                  |               |
+|    approx_kl            | 1.3663179e-05 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.00749      |
+|    learning_rate        | 1.08e-05      |
+|    loss                 | -0.0256       |
+|    n_updates            | 75            |
+|    policy_gradient_loss | -0.000343     |
+|    value_loss           | 0.191         |
+-------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -43.3         |
+| time/                   |               |
+|    fps                  | 573           |
+|    iterations           | 17            |
+|    time_elapsed         | 242           |
+|    total_timesteps      | 139264        |
+| train/                  |               |
+|    approx_kl            | 4.4219196e-06 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0614       |
+|    learning_rate        | 7.57e-06      |
+|    loss                 | -0.00481      |
+|    n_updates            | 80            |
+|    policy_gradient_loss | -0.000204     |
+|    value_loss           | 0.198         |
+-------------------------------------------
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -42.4         |
+| time/                   |               |
+|    fps                  | 591           |
+|    iterations           | 18            |
+|    time_elapsed         | 249           |
+|    total_timesteps      | 147456        |
+| train/                  |               |
+|    approx_kl            | 2.4079782e-06 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0832       |
+|    learning_rate        | 4.29e-06      |
+|    loss                 | -0.0341       |
+|    n_updates            | 85            |
+|    policy_gradient_loss | -0.000148     |
+|    value_loss           | 0.168         |
+-------------------------------------------
+[  150,000]  train= -12.33/dd11.2%  val= -19.44/dd16.9%  score=  -32.99  (ineligible)
+-------------------------------------------
+| rollout/                |               |
+|    ep_len_mean          | 2.05e+03      |
+|    ep_rew_mean          | -42.4         |
+| time/                   |               |
+|    fps                  | 588           |
+|    iterations           | 19            |
+|    time_elapsed         | 264           |
+|    total_timesteps      | 155648        |
+| train/                  |               |
+|    approx_kl            | 1.3911631e-07 |
+|    clip_fraction        | 0             |
+|    clip_range           | 0.1           |
+|    entropy_loss         | -3.58         |
+|    explained_variance   | -0.0294       |
+|    learning_rate        | 1.02e-06      |
+|    loss                 | -0.00444      |
+|    n_updates            | 90            |
+|    policy_gradient_loss | -3.89e-05     |
+|    value_loss           | 0.191         |
+-------------------------------------------
+Model      → ablation/all/sliding/fold_3/ppo_H1_sl1-1.5-2_tp1-1.5-2-3_150k_seed42.zip
+VecNorm    → ablation/all/sliding/fold_3/ppo_H1_sl1-1.5-2_tp1-1.5-2-3_150k_seed42_vecnorm.pkl
+Run info   → ablation/all/sliding/fold_3/run_info.json
+
+Running post-training evaluation (train / val / test) …
+
+Running post-training evaluation (train / val only; test remains sealed) â€¦
+  Train   trades=4162  final=$    3,512  return=-64.9%
+  Val     trades= 356  final=$    8,949  return=-10.5%
+
+Equity chart → ablation/all/sliding/fold_3/ppo_H1_sl1-1.5-2_tp1-1.5-2-3_150k_seed42_equity_insample_oos.html
+Test split remains sealed. Use final_holdout_eval.py when the model is frozen.
+   fold 3 TEST: return=-11.0%  PF=0.83  Sharpe=-1.96  trades=345.0
+
+========================================================================
+  SLIDING WALK-FORWARD — PER-FOLD TEST (true out-of-sample)
+========================================================================
+ fold test_start   test_end  test_return_pct  test_sharpe  test_profit_factor  test_win_rate_pct  test_max_dd_pct  test_n_trades
+    1 2019-07-29 2020-01-16        -2.703702    -0.316307            0.969212          48.016701       -13.748566          479.0
+    2 2020-07-29 2021-01-16       -12.415516    -2.145275            0.832384          45.945946       -15.367266          370.0
+    3 2021-07-29 2022-01-15       -10.990931    -1.956908            0.827902          42.898551       -12.504941          345.0
+
+  Test folds positive return : 0/3
+  Test folds profit factor>1 : 0/3
+
+  STITCHED out-of-sample track record (compounded across all test windows):
+    total return : -24.1%
+    Sharpe-like  : -1.40
+    max drawdown : -27.6%
+    profit factor: 0.88   trades: 1194.0
+    curve → ablation/all/sliding_oos_equity.csv
+
+  Consistency gate (on test windows):
+    [FAIL] folds with return>0 & PF>1: 0/3  (need >= 4)
+    [FAIL] worst-fold val PF: 0.83  (need >= 0.9)
+    [FAIL] mean val Sharpe: -1.47  (need > 0)
+
+  ✗ GATE FAILED — best model still saved to ablation/all/best_model/ (gate_passed=false, NOT approved for deployment).
+    Out-of-sample folds are inconsistent; inspect the summary before using it.
+
+  Per-fold summary → ablation/all/sliding_walk_forward_summary.csv
+========================================================================

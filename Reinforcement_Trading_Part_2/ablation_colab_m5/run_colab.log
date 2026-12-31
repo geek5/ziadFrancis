@@ -1,0 +1,64 @@
+== base@M5
+    run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+base@M5      5            -46.21          -231.06               0          0.84             -4.11       -0.09       6787.0           -45.37
+== context@M5
+       run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+   base@M5      5            -46.21          -231.06               0          0.84             -4.11       -0.09       6787.0           -45.37
+context@M5      5            -54.25          -271.27               0          0.83             -5.90       -0.10       9305.0           -51.33
+== session@M5
+       run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+   base@M5      5            -46.21          -231.06               0          0.84             -4.11       -0.09       6787.0           -45.37
+context@M5      5            -54.25          -271.27               0          0.83             -5.90       -0.10       9305.0           -51.33
+session@M5      5            -43.98          -219.90               0          0.81             -4.54       -0.11       5440.0           -45.66
+== all@M5
+       run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+    all@M5      5            -60.15          -300.75               0          0.82             -5.91       -0.11       9369.0           -62.25
+   base@M5      5            -46.21          -231.06               0          0.84             -4.11       -0.09       6787.0           -45.37
+context@M5      5            -54.25          -271.27               0          0.83             -5.90       -0.10       9305.0           -51.33
+session@M5      5            -43.98          -219.90               0          0.81             -4.54       -0.11       5440.0           -45.66
+== fvg
+       run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+    all@M5      5            -60.15          -300.75               0          0.82             -5.91       -0.11       9369.0           -62.25
+   base@M5      5            -46.21          -231.06               0          0.84             -4.11       -0.09       6787.0           -45.37
+context@M5      5            -54.25          -271.27               0          0.83             -5.90       -0.10       9305.0           -51.33
+       fvg      3              0.89             2.66               2          1.00             -0.09        0.00        985.0             1.66
+session@M5      5            -43.98          -219.90               0          0.81             -4.54       -0.11       5440.0           -45.66
+== base@M15
+       run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+    all@M5      5            -60.15          -300.75               0          0.82             -5.91       -0.11       9369.0           -62.25
+  base@M15      5            -25.62          -128.10               0          0.85             -2.65       -0.08       3442.0           -11.84
+   base@M5      5            -46.21          -231.06               0          0.84             -4.11       -0.09       6787.0           -45.37
+context@M5      5            -54.25          -271.27               0          0.83             -5.90       -0.10       9305.0           -51.33
+       fvg      3              0.89             2.66               2          1.00             -0.09        0.00        985.0             1.66
+session@M5      5            -43.98          -219.90               0          0.81             -4.54       -0.11       5440.0           -45.66
+== context@M15
+        run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+     all@M5      5            -60.15          -300.75               0          0.82             -5.91       -0.11       9369.0           -62.25
+   base@M15      5            -25.62          -128.10               0          0.85             -2.65       -0.08       3442.0           -11.84
+    base@M5      5            -46.21          -231.06               0          0.84             -4.11       -0.09       6787.0           -45.37
+context@M15      5            -32.76          -163.80               0          0.85             -3.12       -0.07       5362.0           -23.30
+ context@M5      5            -54.25          -271.27               0          0.83             -5.90       -0.10       9305.0           -51.33
+        fvg      3              0.89             2.66               2          1.00             -0.09        0.00        985.0             1.66
+ session@M5      5            -43.98          -219.90               0          0.81             -4.54       -0.11       5440.0           -45.66
+== session@M15
+        run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+     all@M5      5            -60.15          -300.75               0          0.82             -5.91       -0.11       9369.0           -62.25
+   base@M15      5            -25.62          -128.10               0          0.85             -2.65       -0.08       3442.0           -11.84
+    base@M5      5            -46.21          -231.06               0          0.84             -4.11       -0.09       6787.0           -45.37
+context@M15      5            -32.76          -163.80               0          0.85             -3.12       -0.07       5362.0           -23.30
+ context@M5      5            -54.25          -271.27               0          0.83             -5.90       -0.10       9305.0           -51.33
+        fvg      3              0.89             2.66               2          1.00             -0.09        0.00        985.0             1.66
+session@M15      5            -30.44          -152.20               0          0.82             -3.22       -0.10       3780.0           -26.34
+ session@M5      5            -43.98          -219.90               0          0.81             -4.54       -0.11       5440.0           -45.66
+== all@M15
+        run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+    all@M15      5            -31.05          -155.24               0          0.83             -3.56       -0.08       4459.0           -27.90
+     all@M5      5            -60.15          -300.75               0          0.82             -5.91       -0.11       9369.0           -62.25
+   base@M15      5            -25.62          -128.10               0          0.85             -2.65       -0.08       3442.0           -11.84
+    base@M5      5            -46.21          -231.06               0          0.84             -4.11       -0.09       6787.0           -45.37
+context@M15      5            -32.76          -163.80               0          0.85             -3.12       -0.07       5362.0           -23.30
+ context@M5      5            -54.25          -271.27               0          0.83             -5.90       -0.10       9305.0           -51.33
+        fvg      3              0.89             2.66               2          1.00             -0.09        0.00        985.0             1.66
+session@M15      5            -30.44          -152.20               0          0.82             -3.22       -0.10       3780.0           -26.34
+ session@M5      5            -43.98          -219.90               0          0.81             -4.54       -0.11       5440.0           -45.66
+file 2 terminee Sat Oct 31 06:32:04 PM UTC 2026

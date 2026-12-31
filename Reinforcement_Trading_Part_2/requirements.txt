@@ -1,0 +1,9 @@
+pandas>=2.0,<3
+numpy>=1.24,<2
+plotly>=5.18
+nbformat>=5.9
+gymnasium>=0.29,<1.1
+stable-baselines3==2.4.1
+torch==2.2.2
+tqdm>=4.66
+scikit-learn>=1.3

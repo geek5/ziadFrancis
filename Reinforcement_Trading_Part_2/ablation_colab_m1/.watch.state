@@ -1,0 +1,3 @@
+RUNS == base@M1 == all@M1 == all@M1 == all@M1 
+FOLDS 10
+ERREURS 0

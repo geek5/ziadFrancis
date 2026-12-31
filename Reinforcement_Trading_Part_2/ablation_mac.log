@@ -1,0 +1,15 @@
+== context
+    run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+context      3             -5.02           -15.07               1          0.93             -0.81       -0.03       1242.0            -9.48
+== all
+    run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+context      3             -5.02           -15.07               1          0.93             -0.81       -0.03       1242.0            -9.48
+    all      3             -4.77           -14.30               0          0.92             -0.95       -0.03       1037.0             1.81
+== structure
+         run  folds  test_return_mean  test_return_sum  folds_positive  test_pf_mean  test_sharpe_mean  test_avg_r  test_trades  val_return_mean
+   structure      3            -10.20           -30.60               0          0.86             -1.91       -0.04       1313.0            -0.34
+price_action      3            -10.20           -30.60               0          0.86             -1.91       -0.04       1313.0            -0.34
+     context      3             -5.02           -15.07               1          0.93             -0.81       -0.03       1242.0            -9.48
+         all      3             -4.77           -14.30               0          0.92             -0.95       -0.03       1037.0             1.81
+== session
+/var/folders/67/530n4lbj5_3c02tr9qbsxv3w0000gn/T/tmplp4t8rms: line 3: 92572 Terminated: 15          python ablation.py '/Users/abdallah/www/pine indicateurs/backtest/data/XAUUSD/1m' 150000 2014-01-01 structure session ob
