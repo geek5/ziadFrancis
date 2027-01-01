@@ -726,6 +726,46 @@ export default function TradeExplorer({ backtestId, timeframe = '15s', instrumen
                 : '—'}
             </div>
             <div className="col-span-2 text-muted md:col-span-4">{trade.entryReason}</div>
+            {(trade.exits || []).length > 0 && (
+              <div className="col-span-2 md:col-span-4">
+                <div className="mb-1 mt-1 text-[10px] uppercase tracking-wider text-muted">
+                  Execution timeline
+                </div>
+                <table className="w-full text-[11px]">
+                  <thead>
+                    <tr className="text-muted">
+                      <th className="text-left font-normal">time</th>
+                      <th className="text-right font-normal">price</th>
+                      <th className="text-right font-normal">qty</th>
+                      <th className="text-left font-normal">reason</th>
+                      <th className="text-right font-normal">net $</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(trade.exits || []).map((e, i) => (
+                      <tr key={i} className="border-t border-line/40 font-mono">
+                        <td>{fmtTime(e.time)}</td>
+                        <td className="text-right">{e.price.toFixed(2)}</td>
+                        <td className="text-right">{e.qty}</td>
+                        <td>{e.reason}</td>
+                        <td className={`text-right ${e.net >= 0 ? 'text-bull' : 'text-bear'}`}>
+                          {fmtMoney(e.net)}
+                        </td>
+                      </tr>
+                    ))}
+                    {trade.breakEvenTime ? (
+                      <tr className="border-t border-line/40 font-mono text-muted">
+                        <td>{fmtTime(trade.breakEvenTime)}</td>
+                        <td className="text-right">{trade.breakEvenPrice?.toFixed(2) ?? '—'}</td>
+                        <td className="text-right">—</td>
+                        <td>break even</td>
+                        <td className="text-right">—</td>
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
         </div>
       )}

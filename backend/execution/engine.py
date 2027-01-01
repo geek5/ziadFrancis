@@ -301,11 +301,9 @@ class ExecutionEngine:
         if sl_hit:
             self._exit(pos, self._slip(sl, sign), bar.t, "stop_loss", bar.index)
             return
-        if tp_hit:
-            self._exit(pos, self._slip(tp, -sign), bar.t, "take_profit", bar.index)
-            return
 
-        # 3. partial exits
+        # 3. partial exits — executed BEFORE the final target: a candle that
+        # spans TP1 and TP2 books the partial at TP1 then the remainder at TP2.
         if self.cfg.partial_targets and pos.initial_stop:
             risk = abs(pos.entry_price - pos.initial_stop)
             if risk > 0:
@@ -325,6 +323,10 @@ class ExecutionEngine:
                             if pos.qty <= 1e-9:
                                 return
 
+        if tp_hit and pos.qty > 0:
+            self._exit(pos, self._slip(tp, -sign), bar.t, "take_profit", bar.index)
+            return
+
         # 4. break-even / trailing
         if pos.initial_stop:
             risk = abs(pos.entry_price - pos.initial_stop)
@@ -336,6 +338,8 @@ class ExecutionEngine:
                     if pos.stop_loss is None or (be > pos.stop_loss if sign > 0 else be < pos.stop_loss):
                         pos.stop_loss = be
                         pos.break_even_done = True
+                        pos.break_even_time = bar.t
+                        pos.break_even_price = be
                         self.events.append({"type": "breakeven", "time": bar.t, "price": be})
                 if (self.cfg.trailing_start_r is not None
                         and self.cfg.trailing_distance_points is not None
@@ -394,6 +398,12 @@ class ExecutionEngine:
             sweep_time=pos.meta.get("sweepTime"), choch_time=pos.meta.get("chochTime"),
             entry_reason=pos.meta.get("entryReason", ""),
             exit_detail=",".join(reasons),
+            exits=[{"time": e["time"], "price": round(e["price"], 4), "qty": e["qty"],
+                    "reason": e["reason"], "points": round(e["points"], 4),
+                    "gross": round(e["gross"], 2), "commission": round(e["commission"], 2),
+                    "net": round(e["gross"] - e["commission"], 2)} for e in pos.exits],
+            break_even_time=pos.break_even_time, break_even_price=pos.break_even_price,
+            initial_qty=pos.initial_qty, initial_stop=pos.initial_stop,
             meta={k: v for k, v in pos.meta.items()
                   if k not in ("commission", "liquidityLevels")},
         )

@@ -141,6 +141,21 @@ export interface Trade {
   chochTime: number | null;
   entryReason: string;
   exitDetail: string;
+  /** every execution of the position (partials included), chronological */
+  exits?: {
+    time: number;
+    price: number;
+    qty: number;
+    reason: string;
+    points: number;
+    gross: number;
+    commission: number;
+    net: number;
+  }[];
+  breakEvenTime?: number | null;
+  breakEvenPrice?: number | null;
+  initialQty?: number;
+  initialStop?: number | null;
   meta: Record<string, unknown>;
 }
 

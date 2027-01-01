@@ -53,6 +53,8 @@ class Position:
     initial_stop: float | None = None
     initial_qty: float = 0.0
     break_even_done: bool = False
+    break_even_time: int | None = None
+    break_even_price: float | None = None
     trailing_active: bool = False
     mae_points: float = 0.0
     mfe_points: float = 0.0
@@ -91,6 +93,11 @@ class TradeRecord:
     choch_time: int | None = None
     entry_reason: str = ""
     exit_detail: str = ""
+    exits: list[dict] = field(default_factory=list)
+    break_even_time: int | None = None
+    break_even_price: float | None = None
+    initial_qty: float = 0.0
+    initial_stop: float | None = None
     meta: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict:
@@ -107,4 +114,7 @@ class TradeRecord:
             "liquidityLevels": self.liquidity_levels, "sweepTime": self.sweep_time,
             "chochTime": self.choch_time, "entryReason": self.entry_reason,
             "exitDetail": self.exit_detail, "meta": self.meta,
+            "exits": self.exits, "breakEvenTime": self.break_even_time,
+            "breakEvenPrice": self.break_even_price,
+            "initialQty": self.initial_qty, "initialStop": self.initial_stop,
         }

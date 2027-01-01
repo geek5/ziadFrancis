@@ -139,6 +139,52 @@ class FvgChochMtf(BaseStrategy):
                                "label": "Max trades per FVG", "min": 1, "max": 10, "step": 1},
         "max_positions": {"default": 1, "type": "number",
                           "label": "Max simultaneous positions", "min": 1, "max": 5, "step": 1},
+        # ── gap quality ──────────────────────────────────────────────────
+        "max_mitigation": {"default": 0.0, "type": "number",
+                           "label": "Max penetration of the gap on the touch (0-1, 0 = off)",
+                           "min": 0.0, "max": 1.0, "step": 0.05},
+        "min_fvg_age_minutes": {"default": 0, "type": "number",
+                                "label": "Min age of the gap at the touch (min, 0 = off)",
+                                "min": 0, "max": 1440, "step": 5},
+        "max_fvg_age_minutes": {"default": 0, "type": "number",
+                                "label": "Max age of the gap at the touch (min, 0 = off)",
+                                "min": 0, "max": 14400, "step": 30},
+        "min_formation_body_atr": {"default": 0.0, "type": "number",
+                                   "label": "Formation candle body ≥ ATR 5m × (0 = off)",
+                                   "min": 0.0, "max": 5.0, "step": 0.1},
+        # ── market context ──────────────────────────────────────────────
+        "vol_ratio_min": {"default": 0.0, "type": "number",
+                          "label": "Min ATR ratio vs 20-day median (0 = off)",
+                          "min": 0.0, "max": 3.0, "step": 0.1},
+        "vol_ratio_max": {"default": 0.0, "type": "number",
+                          "label": "Max ATR ratio vs 20-day median (0 = off)",
+                          "min": 0.0, "max": 5.0, "step": 0.1},
+        "min_htf_bos": {"default": 0, "type": "number",
+                        "label": "HTF BOS streak required in the trade direction (0 = off)",
+                        "min": 0, "max": 5, "step": 1},
+        "day_open_filter": {"default": False, "type": "bool",
+                            "label": "Long only above the NY day open, short only below"},
+        # ── confirmation / execution ────────────────────────────────────
+        "choch_clear_atr": {"default": 0.0, "type": "number",
+                            "label": "CHoCH close beyond its level by ATR × (0 = off)",
+                            "min": 0.0, "max": 2.0, "step": 0.1},
+        "entry_offset_atr": {"default": 0.0, "type": "number",
+                             "label": "Limit entry offset from the close (ATR ×, 0 = market)",
+                             "min": 0.0, "max": 2.0, "step": 0.1},
+        "tp_mode": {"default": "rr", "type": "select", "label": "Take profit mode",
+                    "options": [["rr", "RR multiple"], ["range", "Opposite side of the day range"]]},
+        "max_trades_per_day": {"default": 0, "type": "number",
+                               "label": "Max trades per NY day (0 = off)",
+                               "min": 0, "max": 10, "step": 1},
+        "cooldown_minutes": {"default": 0, "type": "number",
+                             "label": "Cooldown after a losing trade (min, 0 = off)",
+                             "min": 0, "max": 480, "step": 5},
+        "avoid_open_minutes": {"default": 0, "type": "number",
+                               "label": "No entry in the first minutes after 09:30 NY",
+                               "min": 0, "max": 120, "step": 5},
+        "avoid_close_minutes": {"default": 0, "type": "number",
+                                "label": "No entry in the last minutes before 16:00 NY",
+                                "min": 0, "max": 120, "step": 5},
     }
 
     # ── lifecycle ────────────────────────────────────────────────────────
@@ -157,7 +203,7 @@ class FvgChochMtf(BaseStrategy):
             decl["fvg1"] = {**base["fvg1"], "timeframe": self.params["choch_timeframe"]}
         if self.params["require_sweep"]:
             decl["sweeps"] = dict(base["sweeps"])
-        if self.params["use_htf_bias"]:
+        if self.params["use_htf_bias"] or int(self.params["min_htf_bos"] or 0):
             decl["htf"] = {**base["htf"], "timeframe": self.params["htf_timeframe"]}
         session = str(self.params["session"])
         if session not in ("all", "custom"):
@@ -177,10 +223,23 @@ class FvgChochMtf(BaseStrategy):
         self._last_zid = 0
         self._sweeps: list[tuple[int, str]] = []
         self._seen_sweep_ids: set[int] = set()
+        self._m5: dict[int, list[float]] = {}      # 5m bucket -> [open, close]
+        self._atr_hist: list[float] = []          # one ATR value per NY day
+        self._atr_day: str = ""
+        self._atr_median: float = 0.0
+        self._day_high: float = 0.0
+        self._day_low: float = 0.0
+        self._day_open: float = 0.0
+        self._day_key: str = ""
+        self._last_loss_ts: int = 0
+        self._htf_bos_dir: str = ""
+        self._htf_bos_count: int = 0
+        self._htf_seen_bos: int = 0
 
     # ── main loop ────────────────────────────────────────────────────────
     def on_bar(self, bar: Bar, context: StrategyContext) -> None:
         ctx = context
+        self._track_context(bar, ctx)
         self._sync_zones(bar, ctx)
         if self._dirty:
             self._rebuild_active()
@@ -191,6 +250,51 @@ class FvgChochMtf(BaseStrategy):
         self._execute_pending(bar, ctx)
 
     # ── helpers ──────────────────────────────────────────────────────────
+    def _track_context(self, bar: Bar, ctx: StrategyContext) -> None:
+        """5m bucket bodies, NY day range and the 20-day ATR median."""
+        bucket = bar.t - (bar.t % 300)
+        rec = self._m5.get(bucket)
+        if rec is None:
+            self._m5[bucket] = [bar.o, bar.c]
+            if len(self._m5) > 400:
+                for old in sorted(self._m5)[:150]:
+                    self._m5.pop(old, None)
+        else:
+            rec[1] = bar.c
+
+        day = ctx.now + NY.offset(ctx.now)
+        day = day - (day % 86400)
+        if day != self._day_key:
+            self._day_key = day
+            self._day_open = bar.o
+            self._day_high = bar.h
+            self._day_low = bar.l
+            atr = getattr(ctx.indicator("structure"), "atr", None)
+            if atr:
+                self._atr_hist.append(float(atr))
+                if len(self._atr_hist) > 20:
+                    self._atr_hist = self._atr_hist[-20:]
+                self._atr_median = sorted(self._atr_hist)[len(self._atr_hist) // 2]
+        else:
+            self._day_high = max(self._day_high, bar.h)
+            self._day_low = min(self._day_low, bar.l)
+
+        # higher-timeframe BOS streak (15m structure)
+        htf = ctx.indicators.get("htf")
+        if htf is not None:
+            b = getattr(htf, "last_bos", None)
+            if b and b.get("time") != self._htf_seen_bos:
+                self._htf_seen_bos = b.get("time")
+                if b.get("direction") == self._htf_bos_dir:
+                    self._htf_bos_count += 1
+                else:
+                    self._htf_bos_dir = b.get("direction") or ""
+                    self._htf_bos_count = 1
+            c = getattr(htf, "last_choch", None)
+            if c and c.get("time") == self._htf_seen_bos:
+                self._htf_bos_dir = c.get("direction") or ""
+                self._htf_bos_count = 1
+
     def _bar_minutes(self, ctx: StrategyContext) -> int:
         local = ctx.now + NY.offset(ctx.now)
         return int((local % 86400) // 60)
@@ -256,10 +360,20 @@ class FvgChochMtf(BaseStrategy):
             ready = z.available_at + fvg_secs       # close of the formation candle
             if min_pts and (z.top - z.bottom) < min_pts:
                 continue
+            atr5 = getattr(fvg, "atr", None)
+            atr5 = float(getattr(atr5, "atr", 0.0) or 0.0)
+            min_atr = float(self.params["min_fvg_atr"] or 0.0)
+            if min_atr and atr5 > 0 and (z.top - z.bottom) < min_atr * atr5:
+                continue
+            body_atr = float(self.params["min_formation_body_atr"] or 0.0)
+            if body_atr and atr5 > 0:
+                o_c = self._m5.get(z.available_at)
+                body = abs(o_c[1] - o_c[0]) if o_c else 0.0
+                if body < body_atr * atr5:
+                    continue
             pool = Pool(zid=z.zid, direction=z.direction, top=z.top, bottom=z.bottom,
                         created_at=z.start_time, available_at=ready, zone=z)
             self.pools[z.zid] = pool
-            self._draw_pool(pool)
             self._dirty = True
         if zones:
             self._last_zid = max(self._last_zid, max(z.zid for z in zones[-3:]))
@@ -279,7 +393,6 @@ class FvgChochMtf(BaseStrategy):
                     continue
                 pool.invalidated_at = bar.t
                 pool.pending = None
-                self._draw_pool(pool)
                 self._dirty = True
 
     def _update_pools(self, bar: Bar, ctx: StrategyContext) -> None:
@@ -314,6 +427,16 @@ class FvgChochMtf(BaseStrategy):
             self._active[int(k)].inside = False
 
     def _maybe_arm(self, pool: Pool, bar: Bar, ctx: StrategyContext) -> None:
+        age = (bar.t - pool.available_at) / 60.0
+        min_age = float(self.params["min_fvg_age_minutes"] or 0)
+        max_age = float(self.params["max_fvg_age_minutes"] or 0)
+        if min_age and age < min_age:
+            return
+        if max_age and age > max_age:
+            return
+        max_pen = float(self.params["max_mitigation"] or 0.0)
+        if max_pen and pool.mitigation > max_pen:
+            return
         mode = str(self.params["freshness"])
         if mode == "fresh" and pool.touches != 1:
             return
@@ -342,6 +465,9 @@ class FvgChochMtf(BaseStrategy):
         if not rec or rec.get("time") != bar.t:
             return
         direction = BULL if rec["direction"] == BULL else BEAR
+        # ONE CHoCH = ONE signal: several 5m gaps can be armed at the same time
+        # and the same confirmation candle must never open a trade per gap.
+        best: tuple[float, Pool, dict] | None = None
         for pool in self._active:
             p = pool.pending
             if p is None or p.get("direction") or pool.invalidated:
@@ -350,6 +476,14 @@ class FvgChochMtf(BaseStrategy):
                 continue
             if not self._filters_ok(pool, bar, ctx, direction, p["touch_time"], bar.t):
                 continue
+            # closest gap to the confirmation close wins; the most recent touch
+            # breaks the tie
+            mid = (pool.top + pool.bottom) / 2.0
+            score = abs(bar.c - mid) - p["touch_time"] / 1e9
+            if best is None or score < best[0]:
+                best = (score, pool, p)
+        if best is not None:
+            _, pool, p = best
             p["direction"] = direction
             p["choch_time"] = bar.t
             p["choch_level"] = rec.get("level")
@@ -363,7 +497,7 @@ class FvgChochMtf(BaseStrategy):
         if not self._session_ok(ctx):
             ctx.ignore("outside the trading session")
             return False
-        if self.params["use_htf_bias"]:
+        if self.params["use_htf_bias"] or int(self.params["min_htf_bos"] or 0):
             trend = int(getattr(ctx.indicator("htf"), "trend", 0) or 0)
             want = 1 if direction == BULL else -1
             if trend != want:
@@ -374,6 +508,52 @@ class FvgChochMtf(BaseStrategy):
             side = "low" if direction == BULL else "high"
             if not self._sweep_since(touch_time, choch_time, side):
                 ctx.ignore("no liquidity sweep between the touch and the CHoCH")
+                return False
+        atr1 = float(getattr(ctx.indicator("structure"), "atr", 0.0) or 0.0)
+        if self._atr_median > 0 and atr1 > 0:
+            ratio = atr1 / self._atr_median
+            lo = float(self.params["vol_ratio_min"] or 0.0)
+            hi = float(self.params["vol_ratio_max"] or 0.0)
+            if lo and ratio < lo:
+                ctx.ignore("volatility below the floor")
+                return False
+            if hi and ratio > hi:
+                ctx.ignore("volatility above the ceiling")
+                return False
+        need_bos = int(self.params["min_htf_bos"] or 0)
+        if need_bos:
+            want_dir = "bullish" if direction == BULL else "bearish"
+            if self._htf_bos_dir != want_dir or self._htf_bos_count < need_bos:
+                ctx.ignore("no HTF BOS streak in the trade direction")
+                return False
+        if self.params["day_open_filter"]:
+            if direction == BULL and bar.c < self._day_open:
+                ctx.ignore("long below the NY day open")
+                return False
+            if direction == BEAR and bar.c > self._day_open:
+                ctx.ignore("short above the NY day open")
+                return False
+        clear = float(self.params["choch_clear_atr"] or 0.0)
+        if clear and atr1 > 0:
+            lvl = None
+            rec = ctx.indicator("structure").last_choch or {}
+            if rec.get("time") == choch_time:
+                lvl = rec.get("level")
+            if lvl is not None:
+                if direction == BULL and bar.c < float(lvl) + clear * atr1:
+                    ctx.ignore("CHoCH close too close to its level")
+                    return False
+                if direction == BEAR and bar.c > float(lvl) - clear * atr1:
+                    ctx.ignore("CHoCH close too close to its level")
+                    return False
+        m = self._bar_minutes(ctx)
+        if float(self.params["avoid_open_minutes"] or 0):
+            if 9 * 60 + 30 <= m < 9 * 60 + 30 + float(self.params["avoid_open_minutes"]):
+                ctx.ignore("inside the opening minutes")
+                return False
+        if float(self.params["avoid_close_minutes"] or 0):
+            if 16 * 60 - float(self.params["avoid_close_minutes"]) <= m < 16 * 60:
+                ctx.ignore("inside the closing minutes")
                 return False
         disp = str(self.params["displacement"])
         if disp == "body_atr":
@@ -401,6 +581,8 @@ class FvgChochMtf(BaseStrategy):
                     continue
             if not self._can_open(ctx):
                 continue
+            if self._day_capped(ctx, bar) or self._in_cooldown(bar):
+                continue
             p["done"] = True
             self._dirty = True
             self._enter(pool, bar, ctx, direction, p)
@@ -419,6 +601,30 @@ class FvgChochMtf(BaseStrategy):
             if z.direction == direction and ready <= bar.t:
                 return True
         return False
+
+    def _day_capped(self, ctx: StrategyContext, bar: Bar) -> bool:
+        cap = int(self.params["max_trades_per_day"] or 0)
+        if not cap:
+            return False
+        day = self._day_key
+        done = 0
+        for tr in getattr(ctx.engine, "trades", []) or []:
+            local = tr.entry_time + NY.offset(tr.entry_time)
+            if local - (local % 86400) == day:
+                done += 1
+        return done >= cap
+
+    def _in_cooldown(self, bar: Bar) -> bool:
+        cd = float(self.params["cooldown_minutes"] or 0)
+        if not cd or not self._last_loss_ts:
+            return False
+        return (bar.t - self._last_loss_ts) < cd * 60
+
+    def on_trade_closed(self, trade: Any, context: StrategyContext) -> None:
+        record = getattr(context.engine, "trades", [])[-1] if getattr(context.engine, "trades", None) else None
+        if record is not None and (record.exit_price - record.entry_price) * (
+                1 if record.direction == "long" else -1) < 0:
+            self._last_loss_ts = record.exit_time or context.now
 
     def _can_open(self, ctx: StrategyContext) -> bool:
         slots = int(self.params["max_positions"])
@@ -467,19 +673,41 @@ class FvgChochMtf(BaseStrategy):
                 pool.pending = None
                 return
             tp = entry - float(self.params["risk_reward"]) * risk
+        tp_mode = str(self.params["tp_mode"])
+        offset = float(self.params["entry_offset_atr"] or 0.0)
+        atr1 = float(getattr(st, "atr", 0.0) or 0.0)
+        if tp_mode == "range":
+            if direction == BULL and self._day_high > entry:
+                tp = float(self._day_high)
+            elif direction == BEAR and self._day_low < entry:
+                tp = float(self._day_low)
         qty = self._qty(ctx, risk)
         meta = {"fvgId": pool.zid, "fvgTouches": pool.touches, "session": self._session_label(ctx),
                 "touchTime": pend["touch_time"],
                 "chochTime": pend["choch_time"],
                 "entryReason": (f"FVG {pool.direction} @ [{pool.bottom:.2f}, {pool.top:.2f}] "
                                 f"touch #{pool.touches} → CHoCH {direction} @ {bar.c:.2f}")}
+        limit_px = None
+        if offset and atr1 > 0:
+            limit_px = entry - offset * atr1 if direction == BULL else entry + offset * atr1
         if direction == BULL:
-            ctx.buy(qty, stop_loss=stop, take_profit=tp, reason="fvg_choch_mtf",
-                    tag=pool.zid, meta=meta)
+            if limit_px is not None and limit_px > stop:
+                ctx.buy_limit(limit_px, qty, stop_loss=stop, take_profit=tp,
+                              reason="fvg_choch_mtf", tag=pool.zid, meta=meta)
+            else:
+                ctx.buy(qty, stop_loss=stop, take_profit=tp, reason="fvg_choch_mtf",
+                        tag=pool.zid, meta=meta)
         else:
-            ctx.sell(qty, stop_loss=stop, take_profit=tp, reason="fvg_choch_mtf",
-                     tag=pool.zid, meta=meta)
+            if limit_px is not None and limit_px < stop:
+                ctx.sell_limit(limit_px, qty, stop_loss=stop, take_profit=tp,
+                               reason="fvg_choch_mtf", tag=pool.zid, meta=meta)
+            else:
+                ctx.sell(qty, stop_loss=stop, take_profit=tp, reason="fvg_choch_mtf",
+                         tag=pool.zid, meta=meta)
         pool.trades += 1
+        if not getattr(pool, "drawn", False):
+            pool.drawn = True
+            self._draw_pool(pool)
         ctx.note("entry", direction=direction, price=entry, stop=stop, tp=tp,
                  fvgId=pool.zid, touches=pool.touches)
         colour = BULL_COLOR if direction == BULL else BEAR_COLOR
